@@ -198,6 +198,9 @@ galoyAgents:
     ingressClassName: traefik
     annotations:
       cert-manager.io/cluster-issuer: letsencrypt-issuer
+      cert-manager.io/private-key-algorithm: ECDSA
+      cert-manager.io/private-key-size: "256"
+      cert-manager.io/private-key-rotation-policy: Always
     tls:
       - hosts:
           - dashboard.agents.galoy.io
