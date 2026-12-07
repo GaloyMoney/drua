@@ -1,12 +1,46 @@
+use std::future::Future;
+use std::pin::Pin;
+
 use axum::{
     extract::{Query, State},
     response::{IntoResponse, Redirect},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar};
-use oauth2::{AuthorizationCode, CsrfToken, Scope, TokenResponse};
+use oauth2::{
+    AsyncHttpClient, AuthorizationCode, CsrfToken, HttpClientError, HttpRequest, HttpResponse,
+    Scope, TokenResponse,
+};
 use serde::Deserialize;
 use tower_sessions::Session;
 use tracing::instrument;
+
+struct ReqwestHttpClient(reqwest::Client);
+
+impl<'c> AsyncHttpClient<'c> for ReqwestHttpClient {
+    type Error = HttpClientError<reqwest::Error>;
+    type Future =
+        Pin<Box<dyn Future<Output = Result<HttpResponse, Self::Error>> + Send + Sync + 'c>>;
+
+    fn call(&'c self, request: HttpRequest) -> Self::Future {
+        Box::pin(async move {
+            let response = self
+                .0
+                .execute(request.try_into().map_err(Box::new)?)
+                .await
+                .map_err(Box::new)?;
+
+            let mut builder = oauth2::http::Response::builder()
+                .status(response.status())
+                .version(response.version());
+            for (name, value) in response.headers() {
+                builder = builder.header(name, value);
+            }
+            builder
+                .body(response.bytes().await.map_err(Box::new)?.to_vec())
+                .map_err(HttpClientError::Http)
+        })
+    }
+}
 
 use super::error::AuthError;
 use crate::AppState;
@@ -74,7 +108,7 @@ pub async fn github_callback(
         _ => return Err(AuthError::CsrfMismatch),
     }
 
-    let http_client = reqwest::Client::new();
+    let http_client = ReqwestHttpClient(reqwest::Client::new());
     let token_result = state
         .oauth_client
         .exchange_code(AuthorizationCode::new(params.code))

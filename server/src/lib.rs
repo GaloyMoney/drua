@@ -108,9 +108,7 @@ pub fn dump_default_config() -> anyhow::Result<()> {
 }
 
 pub async fn run_server(args: RunServerArgs) -> anyhow::Result<()> {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .expect("Failed to install default CryptoProvider");
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     drua_tracing_utils::init_tracer(drua_tracing_utils::TracingConfig {
         service_name: "drua".to_string(),

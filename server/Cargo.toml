@@ -30,10 +30,10 @@ clap = { version = "4", features = ["derive", "env"] }
 async-graphql = { version = "8.0.0-rc.4", default-features = false, features = ["tracing", "tempfile"] }
 async-graphql-axum = "8.0.0-rc.4"
 k8s-openapi = { version = "0.25", features = ["v1_33"] }
-kube = { version = "1", features = ["client"] }
-oauth2 = { version = "5.0", features = ["reqwest"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rustls = "0.23"
+kube = { version = "1", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs"] }
+oauth2 = { version = "5.0", default-features = false }
+reqwest = { workspace = true, features = ["query"] }
+rustls = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
@@ -43,7 +43,7 @@ sha2 = "0.10"
 base64 = { workspace = true }
 ed25519-dalek = { workspace = true }
 rand = { workspace = true }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "migrate"] }
+sqlx = { workspace = true, features = ["migrate"] }
 thiserror = "2.0"
 time = "0.3"
 tokio = { version = "1", features = ["full"] }
@@ -63,6 +63,6 @@ async-graphql = { version = "8.0.0-rc.4", default-features = false }
 drua-core = { path = "../core", features = ["graphql"] }
 serde_json = "1.0"
 serde_urlencoded = "0.7"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json"] }
+sqlx = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }

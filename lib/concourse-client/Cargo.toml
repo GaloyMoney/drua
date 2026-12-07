@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 futures-util = "0.3"
-reqwest = { workspace = true, features = ["stream"] }
+reqwest = { workspace = true, features = ["stream", "form"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
