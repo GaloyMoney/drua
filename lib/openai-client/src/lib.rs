@@ -96,6 +96,11 @@ impl OpenAiClient {
         }
     }
 
+    pub fn with_http_client(mut self, http: reqwest::Client) -> Self {
+        self.http = http;
+        self
+    }
+
     pub fn with_base_url(mut self, base_url: Option<String>) -> Self {
         if let Some(base) = base_url {
             self.reasoning_dialect = reasoning_dialect_for_base_url(&base);
