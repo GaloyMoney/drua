@@ -82,6 +82,11 @@ impl OpenAiResponsesClient {
         Self::new(OpenAiResponsesAuth::Subscription)
     }
 
+    pub fn with_http_client(mut self, http: reqwest::Client) -> Self {
+        self.http = http;
+        self
+    }
+
     pub fn with_base_url(mut self, base_url: Option<String>) -> Self {
         if let Some(base) = base_url {
             let base = base.trim_end_matches('/');
