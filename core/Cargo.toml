@@ -47,10 +47,10 @@ serde_json = "1.0"
 serde_yaml = "0.9"
 sha1 = { workspace = true }
 sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "macros"] }
+sqlx = { workspace = true, features = ["macros"] }
 pgvector = { workspace = true }
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+reqwest = { workspace = true }
 rmcp = { workspace = true }
 thiserror = "2.0"
 sandbox = { workspace = true }
@@ -67,6 +67,6 @@ git2 = { version = "0.20", default-features = false, features = ["vendored-libgi
 llm = { workspace = true }
 rmcp = { workspace = true }
 serde_json = "1.0"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json"] }
+sqlx = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }

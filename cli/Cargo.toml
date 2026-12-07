@@ -12,4 +12,5 @@ drua-client = { path = "../client" }
 drua-server = { path = "../server" }
 anyhow = { workspace = true }
 clap = { workspace = true }
+rustls = { workspace = true }
 tokio = { workspace = true }

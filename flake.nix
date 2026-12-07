@@ -229,6 +229,7 @@
           nextest = craneLib.cargoNextest (commonArgs // {
             inherit cargoArtifacts;
             cargoNextestExtraArgs = "--lib";
+            SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
           });
 
           graphql-schema = pkgs.stdenv.mkDerivation {
