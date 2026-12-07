@@ -87,8 +87,12 @@ pub struct OpenAiClient {
 
 impl OpenAiClient {
     pub fn new(api_key: impl Into<String>) -> Self {
+        Self::with_client(api_key, reqwest::Client::new())
+    }
+
+    pub fn with_client(api_key: impl Into<String>, http: reqwest::Client) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http,
             api_key: api_key.into(),
             api_url: DEFAULT_API_URL.to_string(),
             reasoning_dialect: ReasoningDialect::OpenAi,

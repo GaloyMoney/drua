@@ -60,13 +60,17 @@ pub struct OpenAiResponsesClient {
 
 impl OpenAiResponsesClient {
     pub fn new(auth: OpenAiResponsesAuth) -> Self {
+        Self::with_client(auth, reqwest::Client::new())
+    }
+
+    pub fn with_client(auth: OpenAiResponsesAuth, http: reqwest::Client) -> Self {
         let api_url = match &auth {
             OpenAiResponsesAuth::ApiKey { .. } => DEFAULT_RESPONSES_API_URL.to_string(),
             OpenAiResponsesAuth::Subscription => DEFAULT_SUBSCRIPTION_API_URL.to_string(),
         };
 
         Self {
-            http: reqwest::Client::new(),
+            http,
             auth,
             api_url,
         }
