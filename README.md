@@ -1,12 +1,21 @@
 # Drua
 
-Drua runs AI agents with safe, scoped access to operational tools — Concourse
-CI, Honeycomb, GitHub, Kubernetes, semantic code search, and arbitrary MCP
-upstreams — behind one progressive-disclosure tool interface.
+**Open-source AI agent infrastructure for software-native banking, by [Galoy](https://galoy.io).**
 
-Agents execute in sandboxes (a local child process or an isolated K8s pod),
-run as single prompts or multi-step YAML **workflows**, and expose their
-projects, sessions, and runs through a GraphQL API and a terminal UI.
+In modern banking, every actor — human or AI — must operate under clear
+governance, with isolated credentials and actions that are scoped, authorized,
+and reviewable. Drua is Galoy's open-source platform for running AI agents
+across engineering and bank operations — giving them safe, progressive-disclosure
+access to Concourse CI, Honeycomb, GitHub, Kubernetes, semantic code search,
+and arbitrary MCP upstreams through a single interface.
+
+Built alongside [Lana](https://galoy.io) (Galoy's cloud-native core banking
+system) and [Cala](https://github.com/GaloyMoney/cala) (double-entry accounting
+ledger), Drua executes agents in isolated sandboxes (a local child process or a
+Kubernetes pod), runs single prompts or multi-step YAML **workflows**, and
+exposes projects, sessions, and runs through a GraphQL API and a terminal UI.
+Read more about how Galoy approaches AI in banking at
+[galoy.io/ai](https://galoy.io/ai.html).
 
 ## Quick Start
 
