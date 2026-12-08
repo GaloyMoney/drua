@@ -95,6 +95,7 @@ fn mcp_creds_to_view(creds: &McpCreds) -> McpCredsView {
     McpCredsView {
         id: creds.id.to_string(),
         name: creds.name.clone(),
+        masked_token: creds.masked_token(),
         created_at: creds.created_at().format("%Y-%m-%d %H:%M UTC").to_string(),
         is_revoked: creds.is_revoked(),
     }

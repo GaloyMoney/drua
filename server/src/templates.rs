@@ -7,6 +7,7 @@ use drua_core::code_assistant::LabelOriginCounts;
 pub struct McpCredsView {
     pub id: String,
     pub name: String,
+    pub masked_token: Option<String>,
     pub created_at: String,
     pub is_revoked: bool,
 }
