@@ -136,12 +136,7 @@ impl LibrarySyncRunner {
             return Ok(());
         }
         tracing::debug!(head = %tick.head, "library.sync: processing tick");
-        // Advance `last_processed_head` only if the tick was actually
-        // processed. If `process_tick` fails before computing deltas (e.g.
-        // `external_changes_since` errors), the next tick must diff forward
-        // from the same start point or we'd lose every change in this commit
-        // range.
-        match self
+        if let Err(e) = self
             .process_tick(
                 current_job,
                 state.last_processed_head.as_deref(),
@@ -149,35 +144,27 @@ impl LibrarySyncRunner {
             )
             .await
         {
-            Ok(()) => {
-                state.last_processed_head = Some(tick.head.clone());
-                current_job.update_execution_state(state.clone()).await?;
-                for hook in self.head_advanced_hooks.read().await.iter() {
-                    hook(tick.head.clone()).await;
-                }
-            }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    head = %tick.head,
-                    "library.sync: tick processing failed; \
-                     leaving last_processed_head unchanged \
-                     so the next tick reprocesses this range"
-                );
-            }
+            tracing::warn!(
+                error = %e,
+                head = %tick.head,
+                "library.sync: leaving checkpoint unchanged to retry this range"
+            );
+            return Ok(());
+        }
+        state.last_processed_head = Some(tick.head.clone());
+        current_job.update_execution_state(state.clone()).await?;
+        for hook in self.head_advanced_hooks.read().await.iter() {
+            hook(tick.head.clone()).await;
         }
         Ok(())
     }
 
-    /// Returns `Err` only when the diff itself failed and no deltas could
-    /// be computed. Per-delta dispatch failures are logged and swallowed
-    /// (importers are idempotent), so they don't block the head advance.
     async fn process_tick(
         &self,
         current_job: &CurrentJob,
         from: Option<&str>,
         to: &str,
-    ) -> Result<(), crate::LibraryError> {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         // Only authoritative (non-projection) commits are reverse-sync inputs.
         // drua's own forward-sync writes and prune-orphan deletes carry the
         // `Drua-Projection` trailer and are dropped by `external_changes_since`
@@ -199,6 +186,9 @@ impl LibrarySyncRunner {
             };
             if let Err(e) = self.dispatch(current_job, importer.as_ref(), &delta).await {
                 tracing::warn!(error = %e, path = %delta.path, "library.sync: dispatch failed");
+                if delta.kind == DeltaKind::Deleted && importer.retry_failed_deletes() {
+                    return Err(e);
+                }
             }
         }
         Ok(())

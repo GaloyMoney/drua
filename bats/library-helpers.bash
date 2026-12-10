@@ -20,7 +20,7 @@
 # already-rebooted server's state).
 
 # Seeds a bare git repo + working clone, renders the standard
-# test-config `drua.yml`, starts the server, and mints a test agent.
+# test config through the library section. The caller supplies a sandbox backend.
 #
 # Positional args are extra directories to seed under the working
 # repo root before the initial commit. Each one gets a `.gitkeep`
@@ -28,7 +28,7 @@
 # Without args the working repo has just the default git scaffolding;
 # pass e.g. `spaces` for tests that exercise the spaces tool, or
 # `runtime/workflows` for tests that exercise the workflow importer.
-setup_isolated_library() {
+configure_isolated_library() {
   UPSTREAM_REPO="$BATS_FILE_TMPDIR/upstream.git"
   WORKING_REPO="$BATS_FILE_TMPDIR/upstream-working"
   mkdir -p "$WORKING_REPO"
@@ -79,14 +79,20 @@ providers:
 library:
   data_dir: "$BATS_FILE_TMPDIR/library"
   repo_url: "file://$UPSTREAM_REPO"
-  skill_sync_interval_secs: 1
+  fetch_interval_ms: 1000
+EOF
+  export DRUA_CONFIG="$BATS_FILE_TMPDIR/drua.yml"
+}
+
+setup_isolated_library() {
+  configure_isolated_library "$@"
+  cat >> "$DRUA_CONFIG" <<EOF
 sandbox:
   backend:
     provider: local
     sandbox_spawn_cmd: "true"
     local_repo_root: "."
 EOF
-  export DRUA_CONFIG="$BATS_FILE_TMPDIR/drua.yml"
   start_server
 }
 

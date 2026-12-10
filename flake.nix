@@ -306,6 +306,7 @@
               # under bats/summarized-tool-responses/.
               export PATH="${pkgs.lib.makeBinPath [
                 bats-runner
+                pkgs.python3
                 drua
                 podmanPkgs.podman-compose-runner
                 pkgs.bats

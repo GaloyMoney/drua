@@ -98,6 +98,10 @@ impl LibraryImporter for WorkflowsImporter {
         Ok(None)
     }
 
+    fn retry_failed_deletes(&self) -> bool {
+        true
+    }
+
     async fn delete_in_op(
         &self,
         op: &mut es_entity::DbOp<'_>,

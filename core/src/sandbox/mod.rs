@@ -925,11 +925,10 @@ impl Sandboxes {
     ) -> Result<(), SandboxError> {
         for sandbox in self.list_all_for_workflow_id_in_op(op, workflow_id).await? {
             let resource_name = sandbox.resource_name();
-            if sandbox.state != SandboxState::Suspended {
-                match self.admin.delete_sandbox(&resource_name).await {
-                    Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
-                    Err(e) => return Err(e.into()),
-                }
+            // Suspension is best effort. The resource can still own live pods.
+            match self.admin.delete_sandbox(&resource_name).await {
+                Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
+                Err(e) => return Err(e.into()),
             }
             self.admin.delete_pvcs(&resource_name).await?;
         }

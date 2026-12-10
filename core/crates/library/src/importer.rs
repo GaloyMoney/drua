@@ -90,6 +90,11 @@ pub trait LibraryImporter: Send + Sync + 'static {
         content: &[u8],
     ) -> Result<Option<SearchableFields>, UpsertError>;
 
+    /// Keep the sync checkpoint behind a failed deletion and retry on the next poll.
+    fn retry_failed_deletes(&self) -> bool {
+        false
+    }
+
     /// Reverse of [`Self::upsert_in_op`]. Returns `Some(doc_id)` to signal
     /// the runner should also delete the search-store row (paired with
     /// [`Self::doc_type`]); `None` skips. Default: warn-and-skip.
