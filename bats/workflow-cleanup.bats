@@ -83,10 +83,14 @@ EOF
   git -C "$work" commit -qm "add workflow"
   git -C "$work" push -q origin main
 
-  workflow_imported() {
-    [ "$(psql "$PG_CON" -Atc "SELECT count(*) FROM workflow_definitions WHERE id='$wid'")" = 1 ]
+  # Importing the row also queues a Git write of the canonical workflow YAML.
+  # Delete from that commit so the two writers cannot race on main.
+  workflow_projected() {
+    local projection
+    projection="$(git -C upstream.git log -1 --format='%(trailers:key=Drua-Projection,valueonly)' main -- "$path")"
+    [ "$projection" = true ]
   }
-  wait_for workflow_imported
+  wait_for workflow_projected
 
   # Suspension can record this state even when the Sandbox delete failed.
   psql "$PG_CON" -v ON_ERROR_STOP=1 <<SQL
