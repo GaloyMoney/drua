@@ -10,7 +10,7 @@ use tokio::sync::{watch, RwLock};
 
 use super::LibraryEmbedConfig;
 use crate::git::{CommitDelta, DeltaKind, GitEngine};
-use crate::importer::LibraryImporter;
+use crate::importer::{LibraryImporter, UpsertError};
 use crate::search::SearchStore;
 
 pub(crate) const LIBRARY_SYNC_JOB: &str = "library.sync";
@@ -207,6 +207,20 @@ impl LibrarySyncRunner {
                             .update_execution_state_in_op(&mut op, state)
                             .await?;
                         op.commit().await?;
+                        continue;
+                    }
+                    Err(e)
+                        if delta.kind != DeltaKind::Deleted
+                            && matches!(
+                                e.downcast_ref::<UpsertError>(),
+                                Some(UpsertError::Parse(_) | UpsertError::InvalidContent(_))
+                            ) =>
+                    {
+                        // Dispatch rolled back. Acknowledge just this immutable revision.
+                        tracing::warn!(error = %e, path = %delta.path, blob = %delta.file_hash,
+                            "library.sync: rejected invalid queued revision");
+                        state.pending.remove(index);
+                        current_job.update_execution_state(&*state).await?;
                         continue;
                     }
                     Err(e) => {

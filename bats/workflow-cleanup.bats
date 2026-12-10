@@ -73,12 +73,12 @@ VALUES ('$pid', 1, 'initialized',
   '{"type":"initialized","id":"$pid","lead_agent_id":"$(uuidgen)","name":"$project"}', now());
 SQL
   write_workflow() {
-    local file="$1" id="$2" name="$3"
+    local file="$1" id="$2" name="$3" trigger="${4:-type: manual}"
     mkdir -p "$(dirname "$file")"
     cat > "$file" <<EOF
 id: $id
 name: $name
-trigger: {type: manual}
+trigger: {$trigger}
 steps: []
 EOF
   }
@@ -118,14 +118,19 @@ SQL
   [ "$(deleted_flags)" = 'f|f' ]
   [ "$(grep -c persistentvolumeclaims api.log)" -eq 0 ]
 
-  local independent replacement other_path
+  local independent replacement other_path invalid_blob
   independent="$(uuidgen)"
   replacement="$(uuidgen)"
   other_path="$(dirname "$path")/independent.yml"
+  write_workflow "$work/$path" "$replacement" cleanup 'type: cron, schedule: invalid'
+  git -C "$work" add "$path"
+  git -C "$work" commit -qm "recreate cleanup with an invalid schedule"
+  invalid_blob="$(git -C "$work" rev-parse "HEAD:$path")"
+
   write_workflow "$work/$path" "$replacement" cleanup
   write_workflow "$work/$other_path" "$independent" independent
   git -C "$work" add "$path" "$other_path"
-  git -C "$work" commit -qm "recreate cleanup and add an independent workflow"
+  git -C "$work" commit -qm "correct the trigger and add an independent workflow"
   git -C "$work" push -q origin main
 
   workflow_count() {
@@ -160,6 +165,7 @@ SQL
   wait_for cleanup_committed
   replacement_imported() { [ "$(workflow_count "$replacement")" = 1 ]; }
   wait_for replacement_imported
+  [ "$(grep -Fc "blob=$invalid_blob" server.log)" -eq 1 ]
   grep -q 'DELETE .*sandboxes/sb-.* 404 ' api.log
   [ -f claim-deleted ]
 }

@@ -57,6 +57,9 @@ pub enum UpsertError {
     Sqlx(#[from] sqlx::Error),
     #[error("parse: {0}")]
     Parse(String),
+    /// Validation failed on the Git blob itself. Replaying the same bytes cannot fix it.
+    #[error("invalid content: {0}")]
+    InvalidContent(String),
     #[error("other: {0}")]
     Other(String),
 }
