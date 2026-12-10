@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use job::{
@@ -31,6 +32,10 @@ pub(crate) struct LibrarySyncConfig {}
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct LibrarySyncState {
     last_processed_head: Option<String>,
+    // Store the original blobs (including the removed workflow's ID) with the
+    // checkpoint. Entries for the same path are in Git order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending: Vec<CommitDelta>,
 }
 
 pub(crate) type ImporterRegistry = Arc<RwLock<Vec<Arc<dyn LibraryImporter>>>>;
@@ -132,74 +137,96 @@ impl LibrarySyncRunner {
         state: &mut LibrarySyncState,
         tick: CommitTick,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.retry_pending(current_job, state).await?;
         if state.last_processed_head.as_deref() == Some(tick.head.as_str()) {
             return Ok(());
         }
-        tracing::debug!(head = %tick.head, "library.sync: processing tick");
-        if let Err(e) = self
-            .process_tick(
-                current_job,
-                state.last_processed_head.as_deref(),
-                &tick.head,
-            )
+        let deltas = match self
+            .git
+            .external_changes_since(state.last_processed_head.as_deref(), &tick.head)
             .await
         {
-            tracing::warn!(
-                error = %e,
-                head = %tick.head,
-                "library.sync: leaving checkpoint unchanged to retry this range"
-            );
-            return Ok(());
+            Ok(deltas) => deltas,
+            Err(e) => {
+                tracing::warn!(error = %e, head = %tick.head, "library.sync: could not read changes");
+                return Ok(());
+            }
+        };
+
+        let mut blocked: HashSet<_> = state.pending.iter().map(|d| d.path.clone()).collect();
+        let importers = self.importers.read().await;
+        for delta in deltas {
+            if blocked.contains(&delta.path) {
+                state.pending.push(delta);
+                continue;
+            }
+            let Some(importer) = importers.iter().find(|i| i.matches(&delta.path)) else {
+                continue;
+            };
+            let result = match self.dispatch(current_job, importer.as_ref(), &delta).await {
+                Ok(op) => op.commit().await.map_err(Into::into),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = result {
+                tracing::warn!(error = %e, path = %delta.path, "library.sync: dispatch failed");
+                if delta.kind == DeltaKind::Deleted && importer.retry_failed_deletes() {
+                    blocked.insert(delta.path.clone());
+                    state.pending.push(delta);
+                }
+            }
         }
+        drop(importers);
         state.last_processed_head = Some(tick.head.clone());
-        current_job.update_execution_state(state.clone()).await?;
+        current_job.update_execution_state(&*state).await?;
         for hook in self.head_advanced_hooks.read().await.iter() {
             hook(tick.head.clone()).await;
         }
         Ok(())
     }
 
-    async fn process_tick(
+    async fn retry_pending(
         &self,
-        current_job: &CurrentJob,
-        from: Option<&str>,
-        to: &str,
+        current_job: &mut CurrentJob,
+        state: &mut LibrarySyncState,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        // Only authoritative (non-projection) commits are reverse-sync inputs.
-        // drua's own forward-sync writes and prune-orphan deletes carry the
-        // `Drua-Projection` trailer and are dropped by `external_changes_since`
-        // — re-ingesting them is what produced the spurious workflow deletes.
-        let deltas = self
-            .git
-            .external_changes_since(from, to)
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, ?from, to, "external_changes_since failed");
-                e
-            })?;
-
+        if state.pending.is_empty() {
+            return Ok(());
+        }
         let importers = self.importers.read().await;
-        for delta in deltas {
-            let importer = match importers.iter().find(|i| i.matches(&delta.path)) {
-                Some(i) => i,
-                None => continue,
-            };
-            if let Err(e) = self.dispatch(current_job, importer.as_ref(), &delta).await {
-                tracing::warn!(error = %e, path = %delta.path, "library.sync: dispatch failed");
-                if delta.kind == DeltaKind::Deleted && importer.retry_failed_deletes() {
-                    return Err(e);
+        let mut blocked = HashSet::new();
+        let mut index = 0;
+        while index < state.pending.len() {
+            let delta = &state.pending[index];
+            let importer = importers.iter().find(|i| i.matches(&delta.path));
+            if let Some(importer) = importer.filter(|_| !blocked.contains(&delta.path)) {
+                match self.dispatch(current_job, importer.as_ref(), delta).await {
+                    Ok(mut op) => {
+                        // A restart must see both the import and its acknowledgement.
+                        state.pending.remove(index);
+                        current_job
+                            .update_execution_state_in_op(&mut op, state)
+                            .await?;
+                        op.commit().await?;
+                        continue;
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, path = %delta.path, "library.sync: retry failed");
+                        blocked.insert(delta.path.clone());
+                    }
                 }
             }
+            index += 1;
         }
         Ok(())
     }
 
+    /// Return the open transaction so a queued import can be acknowledged atomically.
     async fn dispatch(
         &self,
         current_job: &CurrentJob,
         importer: &dyn LibraryImporter,
         delta: &CommitDelta,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<es_entity::DbOp<'static>, Box<dyn std::error::Error + Send + Sync>> {
         let mut op = current_job.begin_op().await?;
         match delta.kind {
             DeltaKind::Deleted => {
@@ -237,7 +264,6 @@ impl LibrarySyncRunner {
                 }
             }
         }
-        op.commit().await?;
-        Ok(())
+        Ok(op)
     }
 }

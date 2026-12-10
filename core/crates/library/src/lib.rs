@@ -178,8 +178,7 @@ impl Library {
                 }
                 match git.fetch_and_head().await {
                     Ok(Some(head)) => {
-                        // The runner deduplicates against its successful checkpoint.
-                        // Publish unchanged heads too, so failed work gets another poll.
+                        // An unchanged head can still have pending workflow cleanup.
                         tick_tx.send_replace(Some(CommitTick { head }));
                     }
                     Ok(None) => {}

@@ -56,7 +56,7 @@ wait_for() {
   return 1
 }
 
-@test "Git retries deletion of a suspended workflow sandbox on an unchanged head" {
+@test "a failed Git deletion survives restart and only delays imports at the same path" {
   cd "$BATS_FILE_TMPDIR"
   local pid wid sid project path work
   pid="$(uuidgen)"
@@ -72,13 +72,17 @@ INSERT INTO project_events (id, sequence, event_type, event, recorded_at)
 VALUES ('$pid', 1, 'initialized',
   '{"type":"initialized","id":"$pid","lead_agent_id":"$(uuidgen)","name":"$project"}', now());
 SQL
-  mkdir -p "$work/$(dirname "$path")"
-  cat > "$work/$path" <<EOF
-id: $wid
-name: cleanup
+  write_workflow() {
+    local file="$1" id="$2" name="$3"
+    mkdir -p "$(dirname "$file")"
+    cat > "$file" <<EOF
+id: $id
+name: $name
 trigger: {type: manual}
 steps: []
 EOF
+  }
+  write_workflow "$work/$path" "$wid" cleanup
   git -C "$work" add "$path"
   git -C "$work" commit -qm "add workflow"
   git -C "$work" push -q origin main
@@ -87,10 +91,10 @@ EOF
   # Delete from that commit so the two writers cannot race on main.
   workflow_projected() {
     local projection
-    projection="$(git -C upstream.git log -1 --format='%(trailers:key=Drua-Projection,valueonly)' main -- "$path")"
+    projection="$(git -C upstream.git log -1 --format='%(trailers:key=Drua-Projection,valueonly)' main -- "$1")"
     [ "$projection" = true ]
   }
-  wait_for workflow_projected
+  wait_for workflow_projected "$path"
 
   # Suspension can record this state even when the Sandbox delete failed.
   psql "$PG_CON" -v ON_ERROR_STOP=1 <<SQL
@@ -114,10 +118,48 @@ SQL
   [ "$(deleted_flags)" = 'f|f' ]
   [ "$(grep -c persistentvolumeclaims api.log)" -eq 0 ]
 
+  local independent replacement other_path
+  independent="$(uuidgen)"
+  replacement="$(uuidgen)"
+  other_path="$(dirname "$path")/independent.yml"
+  write_workflow "$work/$path" "$replacement" cleanup
+  write_workflow "$work/$other_path" "$independent" independent
+  git -C "$work" add "$path" "$other_path"
+  git -C "$work" commit -qm "recreate cleanup and add an independent workflow"
+  git -C "$work" push -q origin main
+
+  workflow_count() {
+    psql "$PG_CON" -Atc "SELECT count(*) FROM workflow_definitions WHERE id='$1' AND NOT deleted"
+  }
+  wait_for workflow_projected "$other_path"
+  local head
+  head="$(git -C upstream.git rev-parse main)"
+  checkpoint_current() {
+    [ "$(psql "$PG_CON" -Atc "SELECT execution_state_json->>'last_processed_head'
+        FROM job_execution_states JOIN jobs USING (id) WHERE job_type='library.sync'")" = "$head" ]
+  }
+  wait_for checkpoint_current
+  [ "$(workflow_count "$independent")" = 1 ]
+  [ "$(workflow_count "$replacement")" = 0 ]
+  [ "$(deleted_flags)" = 'f|f' ]
+
+  # Restart with the same database and no more Git edits. Both the deletion and
+  # the replacement must still be pending when Kubernetes recovers.
+  SKIP_COMPOSE=1 stop_server
+  server_stopped() { ! curl -fs -o /dev/null http://127.0.0.1:4200/; }
+  wait_for server_stopped
+  (cd "$REPO_ROOT" && SKIP_COMPOSE=1 start_server)
+  local failures
+  failures="$(grep -c 'DELETE .*sandboxes/sb-.* 503 ' api.log)"
+  retry_observed() { [ "$(grep -c 'DELETE .*sandboxes/sb-.* 503 ' api.log)" -gt "$failures" ]; }
+  wait_for retry_observed
+  [ "$(git -C upstream.git rev-parse main)" = "$head" ]
+  [ "$(workflow_count "$replacement")" = 0 ]
   touch recovered
   cleanup_committed() { [ "$(deleted_flags)" = 't|t' ]; }
   wait_for cleanup_committed
+  replacement_imported() { [ "$(workflow_count "$replacement")" = 1 ]; }
+  wait_for replacement_imported
   grep -q 'DELETE .*sandboxes/sb-.* 404 ' api.log
   [ -f claim-deleted ]
-  [ "$(git -C upstream.git rev-parse main)" = "$(git -C "$work" rev-parse HEAD)" ]
 }

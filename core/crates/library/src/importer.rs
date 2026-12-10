@@ -90,7 +90,7 @@ pub trait LibraryImporter: Send + Sync + 'static {
         content: &[u8],
     ) -> Result<Option<SearchableFields>, UpsertError>;
 
-    /// Keep the sync checkpoint behind a failed deletion and retry on the next poll.
+    /// Retry a failed deletion and defer later changes to its path until it succeeds.
     fn retry_failed_deletes(&self) -> bool {
         false
     }
