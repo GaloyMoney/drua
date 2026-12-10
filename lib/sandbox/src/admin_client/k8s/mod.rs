@@ -432,9 +432,7 @@ impl K8sAdminClient {
             Api::namespaced(self.client.clone(), &self.namespace);
         let lp = ListParams::default().labels(&format!("sandbox-name={name}"));
         let list = pvcs.list(&lp).await?;
-        if list.items.is_empty() {
-            return Ok(());
-        }
+        let mut first_error = None;
         for pvc in list.items {
             let Some(pvc_name) = pvc.metadata.name.as_deref() else {
                 continue;
@@ -449,12 +447,16 @@ impl K8sAdminClient {
                         sandbox = %name,
                         pvc = %pvc_name,
                         error = %e,
-                        "PVC delete failed (continuing)"
+                        "PVC delete failed"
                     );
+                    first_error.get_or_insert(e);
                 }
             }
         }
-        Ok(())
+        match first_error {
+            Some(e) => Err(e.into()),
+            None => Ok(()),
+        }
     }
 
     /// Filtered by the managed-by label.
@@ -737,6 +739,46 @@ impl AdminClient for K8sAdminClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pvc_delete_tolerates_a_missing_claim_but_reports_a_denied_delete() {
+        for (code, reason) in [(404, "NotFound"), (403, "Forbidden")] {
+            let api = tower::service_fn(move |req: http::Request<kube::client::Body>| async move {
+                let (status, body) = match *req.method() {
+                    http::Method::GET => (
+                        200,
+                        serde_json::json!({
+                            "apiVersion": "v1", "kind": "PersistentVolumeClaimList",
+                            "items": [{"metadata": {"name": "workspace-sb-test"}}]
+                        }),
+                    ),
+                    http::Method::DELETE => (
+                        code,
+                        serde_json::json!({
+                            "status": "Failure", "code": code, "reason": reason, "message": reason
+                        }),
+                    ),
+                    _ => panic!("unexpected request: {req:?}"),
+                };
+                Ok::<_, std::convert::Infallible>(
+                    http::Response::builder()
+                        .status(status)
+                        .body(kube::client::Body::from(body.to_string().into_bytes()))
+                        .unwrap(),
+                )
+            });
+            let client =
+                K8sAdminClient::new(Client::new(api, "test"), "test".into(), "test".into());
+            let result = client.delete_pvcs("sb-test").await;
+            if code == 404 {
+                result.unwrap();
+            } else {
+                assert!(
+                    matches!(result, Err(AdminError::Kube(kube::Error::Api(e))) if e.code == 403)
+                );
+            }
+        }
+    }
 
     #[test]
     fn nix_store_claim_template_matches_mount_name_and_delete_owned_labels() {

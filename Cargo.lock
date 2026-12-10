@@ -5021,6 +5021,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.18",
  "tokio",
+ "tower",
  "tracing",
  "tracing-opentelemetry 0.32.1",
 ]

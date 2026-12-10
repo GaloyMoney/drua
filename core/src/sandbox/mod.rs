@@ -926,23 +926,12 @@ impl Sandboxes {
         for sandbox in self.list_all_for_workflow_id_in_op(op, workflow_id).await? {
             let resource_name = sandbox.resource_name();
             if sandbox.state != SandboxState::Suspended {
-                if let Err(e) = self.admin.delete_sandbox(&resource_name).await {
-                    tracing::warn!(
-                        sandbox_id = %sandbox.id,
-                        sandbox = %resource_name,
-                        error = %e,
-                        "admin delete_sandbox failed during workflow cascade"
-                    );
+                match self.admin.delete_sandbox(&resource_name).await {
+                    Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
+                    Err(e) => return Err(e.into()),
                 }
             }
-            if let Err(e) = self.admin.delete_pvcs(&resource_name).await {
-                tracing::warn!(
-                    sandbox_id = %sandbox.id,
-                    sandbox = %resource_name,
-                    error = %e,
-                    "admin delete_pvcs failed during workflow cascade"
-                );
-            }
+            self.admin.delete_pvcs(&resource_name).await?;
         }
         self.repo
             .cascade_delete_for_workflow_id_in_op(op, workflow_id)
