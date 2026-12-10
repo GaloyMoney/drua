@@ -144,6 +144,13 @@ SQL
         FROM job_execution_states JOIN jobs USING (id) WHERE job_type='library.sync'")" = "$head" ]
   }
   wait_for checkpoint_current
+  queued_blobs() {
+    psql "$PG_CON" -Atc "SELECT delta->>'file_hash'
+      FROM job_execution_states JOIN jobs USING (id),
+           jsonb_array_elements(execution_state_json->'pending') AS delta
+      WHERE job_type='library.sync'"
+  }
+  queued_blobs | grep -Fx "$invalid_blob"
   [ "$(workflow_count "$independent")" = 1 ]
   [ "$(workflow_count "$replacement")" = 0 ]
   [ "$(deleted_flags)" = 'f|f' ]
@@ -165,7 +172,9 @@ SQL
   wait_for cleanup_committed
   replacement_imported() { [ "$(workflow_count "$replacement")" = 1 ]; }
   wait_for replacement_imported
-  [ "$(grep -Fc "blob=$invalid_blob" server.log)" -eq 1 ]
+  run queued_blobs
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   grep -q 'DELETE .*sandboxes/sb-.* 404 ' api.log
   [ -f claim-deleted ]
 }
