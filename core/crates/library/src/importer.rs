@@ -57,6 +57,9 @@ pub enum UpsertError {
     Sqlx(#[from] sqlx::Error),
     #[error("parse: {0}")]
     Parse(String),
+    /// Validation failed on the Git blob itself. Replaying the same bytes cannot fix it.
+    #[error("invalid content: {0}")]
+    InvalidContent(String),
     #[error("other: {0}")]
     Other(String),
 }
@@ -89,6 +92,11 @@ pub trait LibraryImporter: Send + Sync + 'static {
         path: &str,
         content: &[u8],
     ) -> Result<Option<SearchableFields>, UpsertError>;
+
+    /// Retry a failed deletion and defer later changes to its path until it succeeds.
+    fn retry_failed_deletes(&self) -> bool {
+        false
+    }
 
     /// Reverse of [`Self::upsert_in_op`]. Returns `Some(doc_id)` to signal
     /// the runner should also delete the search-store row (paired with

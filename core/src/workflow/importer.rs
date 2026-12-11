@@ -6,7 +6,7 @@ use drua_library::{
 
 use crate::project::Projects;
 use crate::workflow::yaml::parse_workflow_yaml;
-use crate::workflow::Workflows;
+use crate::workflow::{WorkflowError, Workflows};
 
 /// Adapter that lets the drua_library reverse-sync job route
 /// `runtime/projects/*/workflows/*.yml` paths into the Workflows
@@ -93,9 +93,22 @@ impl LibraryImporter for WorkflowsImporter {
         self.workflows
             .import_from_library(op, parsed, project.id)
             .await
-            .map_err(|e| UpsertError::Other(format!("workflow upsert: {e}")))?;
+            .map_err(|e| match e {
+                WorkflowError::InvalidCronExpression(_)
+                | WorkflowError::InvalidTimezone(_)
+                | WorkflowError::InvalidCondition(_)
+                | WorkflowError::InvalidSpaceWrites(_)
+                | WorkflowError::InvalidTemplateRef(_) => {
+                    UpsertError::InvalidContent(e.to_string())
+                }
+                _ => UpsertError::Other(format!("workflow upsert: {e}")),
+            })?;
 
         Ok(None)
+    }
+
+    fn retry_failed_deletes(&self) -> bool {
+        true
     }
 
     async fn delete_in_op(

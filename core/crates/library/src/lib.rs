@@ -171,7 +171,6 @@ impl Library {
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut last_head: Option<String> = None;
             loop {
                 tokio::select! {
                     _ = ticker.tick() => {}
@@ -179,10 +178,7 @@ impl Library {
                 }
                 match git.fetch_and_head().await {
                     Ok(Some(head)) => {
-                        if last_head.as_deref() == Some(head.as_str()) {
-                            continue;
-                        }
-                        last_head = Some(head.clone());
+                        // An unchanged head can still have pending workflow cleanup.
                         tick_tx.send_replace(Some(CommitTick { head }));
                     }
                     Ok(None) => {}

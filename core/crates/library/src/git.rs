@@ -52,7 +52,7 @@ struct HeadEvent {
     refname: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DeltaKind {
     Added,
     Modified,
@@ -160,12 +160,12 @@ fn strip(prefix: &str, path: &str) -> String {
     path.strip_prefix(prefix).unwrap_or(path).to_string()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CommitDelta {
     pub path: String,
     pub kind: DeltaKind,
     pub file_hash: GitFileHash,
-    /// Empty for `Deleted`.
+    /// For deletions, the removed blob. For additions and modifications, the new blob.
     pub content: Vec<u8>,
 }
 

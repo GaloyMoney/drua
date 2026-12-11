@@ -231,27 +231,15 @@ impl Sandboxes {
                 return;
             }
         };
+        if sandbox.state == SandboxState::Deleting {
+            return;
+        }
         // resource_name (`sb-019d…`) is unique; sandbox.name is display-only.
         let name = sandbox.resource_name();
         tracing::Span::current().record("sandbox_name", name.as_str());
 
-        // Pre-create delete makes lifecycle idempotent. PVCs/workspace dirs
-        // survive delete by design. `NotFound` is the first-create case.
-        match self.admin.delete_sandbox(&name).await {
-            Ok(()) => {
-                tracing::info!(sandbox = %name, "pre-create delete: removed existing sandbox")
-            }
-            Err(sandbox::AdminError::NotFound(_)) => {}
-            Err(e) => {
-                self.record_error(id, &name, "pre_create_delete", e.to_string())
-                    .await;
-                return;
-            }
-        }
-
-        if let Err(e) = self.admin.create_sandbox(&name, &sandbox.specs).await {
-            self.record_error(id, &name, "create_sandbox", e.to_string())
-                .await;
+        if let Err((step, error)) = self.create_runtime(&sandbox, &name).await {
+            self.record_error(id, &name, step, error.to_string()).await;
             return;
         }
 
@@ -303,6 +291,33 @@ impl Sandboxes {
             self.record_error(id, &name, "apply_initialized", e.to_string())
                 .await;
         }
+    }
+
+    async fn create_runtime(
+        &self,
+        sandbox: &Sandbox,
+        name: &str,
+    ) -> Result<(), (&'static str, SandboxError)> {
+        // A queued provisioning task may start after direct deletion. Holding
+        // this lock through creation also lets teardown wait for an in-flight create.
+        let _creation_guard = if let Some(id) = sandbox.workflow_id {
+            let mut op = self.begin_op().await.map_err(|e| ("create_sandbox", e))?;
+            Self::ensure_workflow_active(&mut op, id)
+                .await
+                .map_err(|e| ("create_sandbox", e))?;
+            Some(op)
+        } else {
+            None
+        };
+        match self.admin.delete_sandbox(name).await {
+            Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
+            Err(e) => return Err(("pre_create_delete", e.into())),
+        }
+        self.admin
+            .create_sandbox(name, &sandbox.specs)
+            .await
+            .map(|_| ())
+            .map_err(|e| ("create_sandbox", e.into()))
     }
 
     async fn apply_initialized(
@@ -513,6 +528,18 @@ impl Sandboxes {
     /// decl name plus a workflow short-id suffix so two workflows can
     /// declare the same sandbox name without violating the unique
     /// `(project_id, name)` index.
+    async fn ensure_workflow_active(
+        op: &mut DbOp<'_>,
+        id: WorkflowDefinitionId,
+    ) -> Result<(), SandboxError> {
+        if !crate::workflow::repo::WorkflowDefinitionRepo::lock_active_in_op(op, id).await? {
+            return Err(SandboxError::NotReady {
+                state: "workflow deletion pending".into(),
+            });
+        }
+        Ok(())
+    }
+
     #[instrument(name = "domain.sandbox.create_for_workflow_in_op", skip(self, op))]
     async fn create_for_workflow_in_op(
         &self,
@@ -523,6 +550,7 @@ impl Sandboxes {
         specs: SandboxSpecs,
         mode: SandboxMode,
     ) -> Result<Sandbox, SandboxError> {
+        Self::ensure_workflow_active(op, workflow_id).await?;
         self.validate_repo_mode(&mode)?;
         let storage_name = Self::workflow_sandbox_storage_name(workflow_id, &name.into());
         let id = SandboxId::new();
@@ -565,9 +593,9 @@ impl Sandboxes {
                         ),
                     });
                 }
-                SandboxState::Suspended => {
+                SandboxState::Suspended | SandboxState::Deleting => {
                     return Err(SandboxError::NotReady {
-                        state: "suspended".into(),
+                        state: sandbox.state.to_string(),
                     });
                 }
                 _ => {}
@@ -726,6 +754,11 @@ impl Sandboxes {
         // `.git/index.lock`). Caller should `create wait=true` or poll
         // `get` instead.
         match sandbox.state {
+            SandboxState::Deleting => {
+                return Err(SandboxError::NotReady {
+                    state: sandbox.state.to_string(),
+                });
+            }
             SandboxState::Provisioning | SandboxState::Initializing => {
                 return Err(SandboxError::NotReady {
                     state: format!(
@@ -914,6 +947,19 @@ impl Sandboxes {
         Ok(())
     }
 
+    pub(crate) async fn mark_workflow_deleting_in_op(
+        &self,
+        op: &mut DbOp<'_>,
+        workflow_id: WorkflowDefinitionId,
+    ) -> Result<(), SandboxError> {
+        for mut sandbox in self.list_all_for_workflow_id_in_op(op, workflow_id).await? {
+            if sandbox.deleting().did_execute() {
+                self.repo.update_in_op(op, &mut sandbox).await?;
+            }
+        }
+        Ok(())
+    }
+
     #[instrument(
         name = "domain.sandbox.cascade_delete_for_workflow_id_in_op",
         skip(self, op)
@@ -925,24 +971,12 @@ impl Sandboxes {
     ) -> Result<(), SandboxError> {
         for sandbox in self.list_all_for_workflow_id_in_op(op, workflow_id).await? {
             let resource_name = sandbox.resource_name();
-            if sandbox.state != SandboxState::Suspended {
-                if let Err(e) = self.admin.delete_sandbox(&resource_name).await {
-                    tracing::warn!(
-                        sandbox_id = %sandbox.id,
-                        sandbox = %resource_name,
-                        error = %e,
-                        "admin delete_sandbox failed during workflow cascade"
-                    );
-                }
+            // Suspension is best effort. The resource can still own live pods.
+            match self.admin.delete_sandbox(&resource_name).await {
+                Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
+                Err(e) => return Err(e.into()),
             }
-            if let Err(e) = self.admin.delete_pvcs(&resource_name).await {
-                tracing::warn!(
-                    sandbox_id = %sandbox.id,
-                    sandbox = %resource_name,
-                    error = %e,
-                    "admin delete_pvcs failed during workflow cascade"
-                );
-            }
+            self.admin.delete_pvcs(&resource_name).await?;
         }
         self.repo
             .cascade_delete_for_workflow_id_in_op(op, workflow_id)
@@ -1061,6 +1095,9 @@ impl Sandboxes {
         Audit::record_sandbox_id(id);
         let mut sandbox = self.repo.find_by_id_in_op(&mut *op, id).await?;
 
+        if sandbox.state == SandboxState::Deleting {
+            return Ok(sandbox);
+        }
         let resource_name = sandbox.resource_name();
         if let Err(e) = self.admin.delete_sandbox(&resource_name).await {
             tracing::warn!(

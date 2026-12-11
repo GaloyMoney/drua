@@ -78,6 +78,7 @@ pub enum SandboxStateEnum {
     Initializing,
     Ready,
     Suspended,
+    Deleting,
     Errored,
 }
 
@@ -88,6 +89,7 @@ impl From<DomainSandboxState> for SandboxStateEnum {
             DomainSandboxState::Initializing => Self::Initializing,
             DomainSandboxState::Ready => Self::Ready,
             DomainSandboxState::Suspended => Self::Suspended,
+            DomainSandboxState::Deleting => Self::Deleting,
             DomainSandboxState::Errored => Self::Errored,
         }
     }

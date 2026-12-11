@@ -202,12 +202,10 @@ impl LocalAdminClient {
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                tracing::warn!(
-                    sandbox = %name,
-                    dir = %sandbox_dir.display(),
-                    error = %e,
-                    "Local sandbox dir remove failed (continuing)"
-                );
+                return Err(AdminError::Io {
+                    path: sandbox_dir.display().to_string(),
+                    source: e,
+                });
             }
         }
         Ok(())
@@ -408,6 +406,28 @@ mod tests {
 
         let _ = client.delete_sandbox("dup").await;
         let _ = tokio::fs::remove_dir_all(&tmp).await;
+    }
+
+    #[tokio::test]
+    async fn delete_pvcs_propagates_directory_removal_errors() {
+        let tmp = std::env::temp_dir().join(format!("sandbox-test-cleanup-{}", std::process::id()));
+        let client = LocalAdminClient::new(
+            LocalSandboxConfig {
+                sandbox_spawn_cmd: "true".into(),
+            },
+            &tmp,
+        );
+        let path = client.sandboxes_root().join("workspace");
+        tokio::fs::create_dir_all(client.sandboxes_root())
+            .await
+            .unwrap();
+        tokio::fs::write(&path, "not a directory").await.unwrap();
+        let error = client.delete_pvcs("workspace").await.unwrap_err();
+        assert!(matches!(error, AdminError::Io { path: failed, source }
+            if failed == path.display().to_string() && source.kind() == std::io::ErrorKind::NotADirectory));
+        tokio::fs::remove_file(path).await.unwrap();
+        client.delete_pvcs("workspace").await.unwrap();
+        tokio::fs::remove_dir_all(tmp).await.unwrap();
     }
 
     #[tokio::test]
