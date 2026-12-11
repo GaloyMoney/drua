@@ -576,6 +576,11 @@ impl Executor {
         workflow_id: WorkflowDefinitionId,
         decls: &[WorkflowSandboxDecl],
     ) -> Result<(HashMap<String, SandboxId>, HashSet<SandboxId>), WorkflowError> {
+        // The run may have been queued before a direct delete claimed its workflow.
+        let mut op = self.runs.begin_op().await?;
+        WorkflowDefinitionRepo::lock_for_run_in_op(&mut op, workflow_id).await?;
+        op.commit().await?;
+
         let mut ids: HashMap<String, SandboxId> = HashMap::with_capacity(decls.len());
         let mut preexisting_ids: HashSet<SandboxId> = HashSet::new();
         for decl in decls {

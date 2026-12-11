@@ -23,6 +23,8 @@ pub enum SandboxState {
     Ready,
     /// Pod/process deleted but project state (PVC / local dir) survives.
     Suspended,
+    /// Workflow deletion owns teardown, including any outstanding storage cleanup.
+    Deleting,
     /// Reason persisted as `last_error` and `ProvisioningFailed` event.
     Errored,
 }
@@ -34,6 +36,7 @@ impl core::fmt::Display for SandboxState {
             SandboxState::Initializing => "initializing",
             SandboxState::Ready => "ready",
             SandboxState::Suspended => "suspended",
+            SandboxState::Deleting => "deleting",
             SandboxState::Errored => "errored",
         };
         f.write_str(s)
@@ -160,6 +163,10 @@ impl Sandbox {
         self.transition_in_event(SandboxState::Initializing)
     }
 
+    pub(super) fn deleting(&mut self) -> Idempotent<()> {
+        self.transition_in_event(SandboxState::Deleting)
+    }
+
     pub(super) fn suspended(&mut self) -> Idempotent<()> {
         self.transition_in_event(SandboxState::Suspended)
     }
@@ -171,6 +178,9 @@ impl Sandbox {
         step: impl Into<String>,
         reason: impl Into<String>,
     ) -> Idempotent<()> {
+        if self.state == SandboxState::Deleting {
+            return Idempotent::AlreadyApplied;
+        }
         let step = step.into();
         let reason = reason.into();
         let already_errored_with_same_reason =
@@ -191,7 +201,7 @@ impl Sandbox {
 
     /// Clears `last_error` on transition out of `Errored`.
     fn transition_in_event(&mut self, next_state: SandboxState) -> Idempotent<()> {
-        if self.state == next_state {
+        if self.state == next_state || self.state == SandboxState::Deleting {
             return Idempotent::AlreadyApplied;
         }
         self.state = next_state;
@@ -206,6 +216,9 @@ impl Sandbox {
     /// into the same event so a single emission captures everything
     /// the runtime call produced.
     pub(super) fn initialized(&mut self, response: &InitializeResponse) -> Idempotent<()> {
+        if self.state == SandboxState::Deleting {
+            return Idempotent::AlreadyApplied;
+        }
         let state_changed = self.transition_in_event(SandboxState::Ready).did_execute();
 
         let has_exports =
@@ -259,6 +272,12 @@ impl Sandbox {
             return Err(super::error::SandboxError::WrongProject {
                 expected: project_id,
                 actual: self.project_id,
+            });
+        }
+
+        if self.state == SandboxState::Deleting {
+            return Err(super::error::SandboxError::NotReady {
+                state: self.state.to_string(),
             });
         }
 
@@ -467,6 +486,25 @@ mod tests {
         let sb = new_sandbox();
         assert_eq!(sb.state, SandboxState::Provisioning);
         assert_eq!(sb.name, "test-sandbox");
+    }
+
+    #[test]
+    fn cleanup_intent_survives_late_provisioning_and_suspend_callbacks() {
+        let mut sb = new_sandbox();
+        assert!(sb.deleting().did_execute());
+        assert!(!sb.deleting().did_execute());
+        assert!(!sb.suspended().did_execute());
+        assert!(!sb.initializing().did_execute());
+        assert!(!sb.errored("wait_ready", "resource gone").did_execute());
+        let response = InitializeResponse {
+            cwd: "/workspace".into(),
+            exported_system_prompt: None,
+            exported_skills: Vec::new(),
+            error: None,
+        };
+        assert!(!sb.initialized(&response).did_execute());
+        assert_eq!(sb.state, SandboxState::Deleting);
+        assert!(sb.cwd.is_empty());
     }
 
     #[test]

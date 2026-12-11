@@ -577,6 +577,7 @@ type SandboxRestartPayload {
 }
 
 enum SandboxStateEnum {
+	DELETING
 	ERRORED
 	INITIALIZING
 	PROVISIONING

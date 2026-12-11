@@ -14,6 +14,8 @@ use super::run::repo::{
 
 #[derive(Error, Debug)]
 pub enum WorkflowError {
+    #[error("Workflow {0} is being deleted")]
+    DeletionPending(crate::primitives::WorkflowDefinitionId),
     #[error("WorkflowError - DefinitionCreate: {0}")]
     DefinitionCreate(#[from] WorkflowDefinitionCreateError),
     #[error("WorkflowError - DefinitionFind: {0}")]

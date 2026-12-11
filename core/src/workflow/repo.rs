@@ -29,6 +29,44 @@ pub struct WorkflowDefinitionRepo {
 }
 
 impl WorkflowDefinitionRepo {
+    pub(super) async fn mark_deleting_in_op(
+        op: &mut DbOp<'_>,
+        id: WorkflowDefinitionId,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE workflow_definitions SET deletion_pending = TRUE WHERE id = $1 AND NOT deleted",
+        )
+        .bind(id)
+        .execute(op.as_executor())
+        .await?;
+        Ok(())
+    }
+
+    /// Direct deletion takes the conflicting row lock before marking owned
+    /// sandboxes. Creators hold this shared lock until their operation completes.
+    pub(crate) async fn lock_active_in_op(
+        op: &mut DbOp<'_>,
+        id: WorkflowDefinitionId,
+    ) -> Result<bool, sqlx::Error> {
+        let active: Option<bool> = sqlx::query_scalar(
+            "SELECT NOT deletion_pending FROM workflow_definitions WHERE id = $1 AND NOT deleted FOR SHARE",
+        )
+        .bind(id)
+        .fetch_optional(op.as_executor())
+        .await?;
+        Ok(active == Some(true))
+    }
+
+    pub(super) async fn lock_for_run_in_op(
+        op: &mut DbOp<'_>,
+        id: WorkflowDefinitionId,
+    ) -> Result<(), super::WorkflowError> {
+        if !Self::lock_active_in_op(op, id).await? {
+            return Err(super::WorkflowError::DeletionPending(id));
+        }
+        Ok(())
+    }
+
     pub fn new(pool: &PgPool, library: drua_library::Library) -> Self {
         Self {
             pool: pool.clone(),
