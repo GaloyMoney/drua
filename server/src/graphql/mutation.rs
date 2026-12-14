@@ -295,10 +295,11 @@ impl Mutation {
             input.scopes.iter().map(|s| s.as_str().into()).collect();
 
         let (raw_token, token_hash) = drua_core::mcp_creds::token::generate_token();
+        let token_hint = drua_core::mcp_creds::token::token_hint(&raw_token);
 
         let creds = app
             .mcp_creds()
-            .create_for_user(sub, user_id, input.name, token_hash, scopes)
+            .create_for_user(sub, user_id, input.name, token_hash, token_hint, scopes)
             .await?;
 
         Ok(McpCredentialsCreatePayload {

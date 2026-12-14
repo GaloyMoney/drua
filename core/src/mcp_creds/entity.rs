@@ -14,6 +14,8 @@ pub enum McpCredsEvent {
         owner: McpCredsOwner,
         name: String,
         token_hash: String,
+        #[serde(default)]
+        token_hint: Option<String>,
         scopes: Vec<AuthScope>,
     },
     Revoked {
@@ -28,6 +30,8 @@ pub struct McpCreds {
     pub owner: McpCredsOwner,
     pub name: String,
     pub(crate) token_hash: String,
+    #[builder(default)]
+    pub token_hint: Option<String>,
     pub scopes: Vec<AuthScope>,
     #[builder(setter(strip_option), default)]
     pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -43,6 +47,10 @@ impl McpCreds {
 
     pub fn token_hash(&self) -> &str {
         &self.token_hash
+    }
+
+    pub fn masked_token(&self) -> Option<String> {
+        self.token_hint.as_ref().map(|hint| format!("••••{hint}"))
     }
 
     pub fn is_revoked(&self) -> bool {
@@ -80,6 +88,7 @@ impl TryFromEvents<McpCredsEvent> for McpCreds {
                     owner,
                     name,
                     token_hash,
+                    token_hint,
                     scopes,
                 } => {
                     builder = builder
@@ -87,6 +96,7 @@ impl TryFromEvents<McpCredsEvent> for McpCreds {
                         .owner(owner.clone())
                         .name(name.clone())
                         .token_hash(token_hash.clone())
+                        .token_hint(token_hint.clone())
                         .scopes(scopes.clone());
                 }
                 McpCredsEvent::Revoked { revoked_at } => {
@@ -109,6 +119,8 @@ pub struct NewMcpCreds {
     pub(super) name: String,
     #[builder(setter(into))]
     pub(crate) token_hash: String,
+    #[builder(setter(into))]
+    pub(super) token_hint: String,
     pub(super) scopes: Vec<AuthScope>,
 }
 
@@ -129,6 +141,7 @@ impl IntoEvents<McpCredsEvent> for NewMcpCreds {
                 owner: self.owner,
                 name: self.name,
                 token_hash: self.token_hash,
+                token_hint: Some(self.token_hint),
                 scopes: self.scopes,
             }],
         )
@@ -151,6 +164,7 @@ mod tests {
             })
             .name("test-creds")
             .token_hash("hash123")
+            .token_hint("wxyz")
             .scopes(vec![AuthScope::from("read"), AuthScope::from("write")])
             .build()
             .unwrap();
@@ -167,6 +181,7 @@ mod tests {
             vec![AuthScope::from("read"), AuthScope::from("write")]
         );
         assert!(!creds.is_revoked());
+        assert_eq!(creds.masked_token().as_deref(), Some("••••wxyz"));
     }
 
     #[test]

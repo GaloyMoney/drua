@@ -1,5 +1,11 @@
 <tr id="creds-{{ creds.id }}">
   <td>{{ creds.name }}</td>
+  <td>
+    {% match creds.masked_token %}
+    {% when Some with (masked) %}<code title="Last 4 characters of the token">{{ masked }}</code>
+    {% when None %}<span title="Not recorded for credentials created before key hints were introduced">—</span>
+    {% endmatch %}
+  </td>
   <td>{{ creds.created_at }}</td>
   <td>
     {% if creds.is_revoked %}
