@@ -336,6 +336,22 @@ impl Sandboxes {
         })
     }
 
+    async fn recheck_deleting_or_missing(&self, id: SandboxId) -> Result<bool, SandboxError> {
+        let mut last_err = None;
+        for attempt in 0..3 {
+            match self.is_deleting_or_missing(id).await {
+                Ok(v) => return Ok(v),
+                Err(e) => {
+                    last_err = Some(e);
+                    if attempt < 2 {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
+            }
+        }
+        Err(last_err.expect("recheck loop runs at least once"))
+    }
+
     async fn create_runtime(
         &self,
         sandbox: &Sandbox,
@@ -369,28 +385,41 @@ impl Sandboxes {
         let create_result = self.admin.create_sandbox(name, &sandbox.specs).await;
         // Cross-replica safety: if deletion intent landed while create_sandbox was
         // in flight, tear down any Sandbox/PVC we just created without holding a DB tx.
-        if self
-            .is_deleting_or_missing(sandbox.id)
-            .await
-            .unwrap_or(false)
-        {
-            if let Err(e) = self.admin.delete_sandbox(name).await {
-                if !matches!(e, sandbox::AdminError::NotFound(_)) {
+        match self.recheck_deleting_or_missing(sandbox.id).await {
+            Ok(true) => {
+                if let Err(e) = self.admin.delete_sandbox(name).await {
+                    if !matches!(e, sandbox::AdminError::NotFound(_)) {
+                        tracing::warn!(
+                            sandbox = %name,
+                            error = %e,
+                            "compensating delete_sandbox after concurrent deletion failed"
+                        );
+                    }
+                }
+                if let Err(e) = self.admin.delete_pvcs(name).await {
                     tracing::warn!(
                         sandbox = %name,
                         error = %e,
-                        "compensating delete_sandbox after concurrent deletion failed"
+                        "compensating delete_pvcs after concurrent deletion failed"
                     );
                 }
+                return Ok(false);
             }
-            if let Err(e) = self.admin.delete_pvcs(name).await {
-                tracing::warn!(
-                    sandbox = %name,
-                    error = %e,
-                    "compensating delete_pvcs after concurrent deletion failed"
-                );
+            Ok(false) => {}
+            Err(e) => {
+                // Fail closed: stop the newly-created pod if we cannot confirm
+                // deletion state, while preserving PVCs in case the sandbox is live.
+                if let Err(del_err) = self.admin.delete_sandbox(name).await {
+                    if !matches!(del_err, sandbox::AdminError::NotFound(_)) {
+                        tracing::warn!(
+                            sandbox = %name,
+                            error = %del_err,
+                            "compensating delete_sandbox after deletion recheck error failed"
+                        );
+                    }
+                }
+                return Err(("create_sandbox", e));
             }
-            return Ok(false);
         }
         create_result
             .map(|_| true)

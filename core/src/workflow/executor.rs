@@ -176,6 +176,18 @@ impl Executor {
             if run.step_errored(step_name, err.to_string()).did_execute() {
                 self.runs.update(&mut run).await?;
             }
+            if run.changeset.is_some() {
+                self.finish_space_writes(
+                    &mut run,
+                    project_id,
+                    workflow_id,
+                    run_id,
+                    &definition,
+                    &trigger_context,
+                    &run_context,
+                )
+                .await;
+            }
             if run.run_completed().did_execute() {
                 self.runs.update(&mut run).await?;
             }
@@ -245,6 +257,18 @@ impl Executor {
                 }
                 if run.step_errored(step_name, err.to_string()).did_execute() {
                     self.runs.update(&mut run).await?;
+                }
+                if run.changeset.is_some() {
+                    self.finish_space_writes(
+                        &mut run,
+                        project_id,
+                        workflow_id,
+                        run_id,
+                        &definition,
+                        &trigger_context,
+                        &run_context,
+                    )
+                    .await;
                 }
                 if run.run_completed().did_execute() {
                     self.runs.update(&mut run).await?;

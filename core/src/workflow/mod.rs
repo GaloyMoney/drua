@@ -446,29 +446,8 @@ impl Workflows {
         // tick converges library → drua state instead of letting the
         // file linger forever.
         if self.repo.is_soft_deleted_in_op(op, workflow_id).await? {
-            let id_uuid: uuid::Uuid = workflow_id.into();
-            let message = format!(
-                "workflow: prune orphan {}-{}",
-                slugify(&name),
-                &id_uuid.to_string()[..8]
-            );
-            let mut attribution = CommitAttribution::system();
-            attribution.mark_projection();
-            self.library
-                .enqueue_write_in_op(
-                    op,
-                    WriteOp::DeleteFile {
-                        path: original_path.clone(),
-                        message,
-                    },
-                    attribution,
-                )
+            self.enqueue_orphan_yaml_delete_in_op(op, workflow_id, &name, &original_path)
                 .await?;
-            tracing::info!(
-                %workflow_id,
-                path = %original_path,
-                "enqueued orphan-YAML delete for soft-deleted workflow"
-            );
             return Ok(None);
         }
 
@@ -479,11 +458,8 @@ impl Workflows {
 
         if let Some(mut existing) = self.repo.maybe_find_by_id(workflow_id).await? {
             if existing.deletion_pending {
-                tracing::info!(
-                    %workflow_id,
-                    path = %original_path,
-                    "skipping library import for workflow pending deletion"
-                );
+                self.enqueue_orphan_yaml_delete_in_op(op, workflow_id, &name, &original_path)
+                    .await?;
                 return Ok(None);
             }
             // Same non-cron → cron rule as `update`: only a fresh
@@ -551,6 +527,39 @@ impl Workflows {
         let created = self.repo.create_in_op(op, new).await?;
         self.register_cron_in_op(op, &created).await?;
         Ok(Some(created))
+    }
+
+    async fn enqueue_orphan_yaml_delete_in_op<OP: es_entity::AtomicOperation>(
+        &self,
+        op: &mut OP,
+        workflow_id: WorkflowDefinitionId,
+        name: &str,
+        original_path: &str,
+    ) -> Result<(), WorkflowError> {
+        let id_uuid: uuid::Uuid = workflow_id.into();
+        let message = format!(
+            "workflow: prune orphan {}-{}",
+            slugify(name),
+            &id_uuid.to_string()[..8]
+        );
+        let mut attribution = CommitAttribution::system();
+        attribution.mark_projection();
+        self.library
+            .enqueue_write_in_op(
+                op,
+                WriteOp::DeleteFile {
+                    path: original_path.to_string(),
+                    message,
+                },
+                attribution,
+            )
+            .await?;
+        tracing::info!(
+            %workflow_id,
+            path = %original_path,
+            "enqueued orphan-YAML delete for deleted workflow"
+        );
+        Ok(())
     }
 
     fn generate_webhook_secret() -> String {
