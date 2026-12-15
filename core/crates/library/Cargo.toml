@@ -20,6 +20,7 @@ pgvector = { workspace = true }
 es-entity = { workspace = true }
 derive_builder = "0.20"
 chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
+base64 = { workspace = true }
 obix = { workspace = true }
 futures = { workspace = true }
 

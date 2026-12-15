@@ -44,6 +44,8 @@ SQL
 
   graphql_query "mutation { workflowTrigger(input: {definitionId: \"$wid\"}) { run { id } } }" "$AGENT_TOKEN" |
     jq -e '.errors[0].message | contains("being deleted")'
+  [ "$(psql "$PG_CON" -Atc "SELECT deletion_pending FROM workflow_definitions WHERE id='$wid'")" = t ]
+  [ "$(psql "$PG_CON" -Atc "SELECT event_type FROM workflow_definition_events WHERE id='$wid' ORDER BY sequence DESC LIMIT 1")" = deletion_requested ]
   [ "$(psql "$PG_CON" -Atc "SELECT count(*) FROM workflow_runs WHERE definition_id='$wid'")" = 0 ]
   delete_workflow | jq -e --arg id "$wid" '.data.workflowDelete.deletedId == $id'
   [ -f claim-deleted ]

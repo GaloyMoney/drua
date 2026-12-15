@@ -98,6 +98,12 @@ pub trait LibraryImporter: Send + Sync + 'static {
         false
     }
 
+    /// Pre-transaction hook for deletions (e.g. persisting deletion intent and
+    /// tearing down external resources before opening the DB transaction).
+    async fn prepare_delete(&self, _path: &str, _content: &[u8]) -> Result<(), UpsertError> {
+        Ok(())
+    }
+
     /// Reverse of [`Self::upsert_in_op`]. Returns `Some(doc_id)` to signal
     /// the runner should also delete the search-store row (paired with
     /// [`Self::doc_type`]); `None` skips. Default: warn-and-skip.

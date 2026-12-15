@@ -167,6 +167,20 @@ impl Executor {
         // Re-read the latest declarations so a recently-edited workflow
         // sees its updated sandbox list on the next trigger.
         let definition = self.definitions.find_by_id(workflow_id).await?;
+        if definition.deletion_pending {
+            let err = WorkflowError::DeletionPending(workflow_id);
+            let step_name = "<pre-flight>".to_string();
+            if run.step_started(step_name.clone()).did_execute() {
+                self.runs.update(&mut run).await?;
+            }
+            if run.step_errored(step_name, err.to_string()).did_execute() {
+                self.runs.update(&mut run).await?;
+            }
+            if run.run_completed().did_execute() {
+                self.runs.update(&mut run).await?;
+            }
+            return Ok(());
+        }
         let sandbox_decls = definition.sandboxes.clone();
 
         let space_writes_decl = definition.space_writes.clone();
@@ -576,9 +590,11 @@ impl Executor {
         workflow_id: WorkflowDefinitionId,
         decls: &[WorkflowSandboxDecl],
     ) -> Result<(HashMap<String, SandboxId>, HashSet<SandboxId>), WorkflowError> {
-        // The run may have been queued before a direct delete claimed its workflow.
+        // The run may have been queued before a deletion claimed its workflow.
         let mut op = self.runs.begin_op().await?;
-        WorkflowDefinitionRepo::lock_for_run_in_op(&mut op, workflow_id).await?;
+        self.definitions
+            .lock_for_run_in_op(&mut op, workflow_id)
+            .await?;
         op.commit().await?;
 
         let mut ids: HashMap<String, SandboxId> = HashMap::with_capacity(decls.len());
@@ -601,7 +617,7 @@ impl Executor {
                                 "preexisting sandbox '{name}': {e}"
                             ))
                         })?;
-                    let sb = self.restart_if_dormant(sb, name).await?;
+                    let sb = self.restart_if_dormant(sb, name, None).await?;
                     (name, sb)
                 }
                 // Workflow-scoped sandbox: find / create / restart.
@@ -618,17 +634,26 @@ impl Executor {
                                 memory: "512Mi".to_string(),
                                 disk_size: "10Gi".to_string(),
                             });
-                            self.sandboxes
-                                .create_for_workflow(
+                            let mut op = self.sandboxes.begin_op().await?;
+                            self.definitions
+                                .lock_for_run_in_op(&mut op, workflow_id)
+                                .await?;
+                            let sandbox = self
+                                .sandboxes
+                                .create_for_workflow_in_op(
+                                    &mut op,
                                     project_id,
                                     workflow_id,
                                     name.clone(),
                                     specs,
                                     mode.clone(),
                                 )
-                                .await?
+                                .await?;
+                            op.commit().await?;
+                            self.sandboxes.spawn_sandbox_creation(sandbox.id);
+                            sandbox
                         }
-                        Some(sb) => self.restart_if_dormant(sb, name).await?,
+                        Some(sb) => self.restart_if_dormant(sb, name, Some(workflow_id)).await?,
                     };
                     (name, sandbox)
                 }
@@ -656,6 +681,7 @@ impl Executor {
         &self,
         sandbox: Sandbox,
         decl_name: &str,
+        owned_workflow_id: Option<WorkflowDefinitionId>,
     ) -> Result<Sandbox, WorkflowError> {
         if !matches!(
             sandbox.state,
@@ -670,6 +696,16 @@ impl Executor {
                 last_error = ?sandbox.last_error,
                 "pre-flight: restarting sandbox in Errored state",
             );
+        }
+        if let Some(workflow_id) = owned_workflow_id {
+            let mut op = self.sandboxes.begin_op().await?;
+            self.definitions
+                .lock_for_run_in_op(&mut op, workflow_id)
+                .await?;
+            let restarted = self.sandboxes.restart_in_op(&mut op, sandbox.id).await?;
+            op.commit().await?;
+            self.sandboxes.spawn_sandbox_creation(restarted.id);
+            return Ok(restarted);
         }
         Ok(self.sandboxes.restart_for_workflow(sandbox.id).await?)
     }

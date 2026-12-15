@@ -43,6 +43,32 @@ impl SandboxRepo {
         Ok(())
     }
 
+    pub async fn lock_for_update_in_op(
+        &self,
+        op: &mut es_entity::DbOp<'_>,
+        id: SandboxId,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT 1 FROM sandboxes WHERE id = $1 AND NOT deleted FOR UPDATE")
+            .bind(id)
+            .fetch_optional(op.as_executor())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn lock_workflow_for_update_in_op(
+        &self,
+        op: &mut es_entity::DbOp<'_>,
+        workflow_id: WorkflowDefinitionId,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "SELECT id FROM sandboxes WHERE workflow_id = $1 AND NOT deleted ORDER BY id FOR UPDATE",
+        )
+        .bind(workflow_id)
+        .fetch_all(op.as_executor())
+        .await?;
+        Ok(())
+    }
+
     pub async fn cascade_delete_for_workflow_id_in_op(
         &self,
         op: &mut es_entity::DbOp<'_>,

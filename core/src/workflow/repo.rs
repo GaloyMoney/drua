@@ -19,6 +19,11 @@ use super::yaml::canonical_workflow_path;
             create(accessor = "provider()"),
             update(accessor = "provider()")
         ),
+        deletion_pending(
+            ty = "bool",
+            create(accessor = "deletion_pending()"),
+            update(accessor = "deletion_pending")
+        ),
     ),
     delete = "soft_without_queries",
     post_persist_hook(method = "sync_to_library", error = "drua_library::LibraryError")
@@ -29,22 +34,10 @@ pub struct WorkflowDefinitionRepo {
 }
 
 impl WorkflowDefinitionRepo {
-    pub(super) async fn mark_deleting_in_op(
-        op: &mut DbOp<'_>,
-        id: WorkflowDefinitionId,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE workflow_definitions SET deletion_pending = TRUE WHERE id = $1 AND NOT deleted",
-        )
-        .bind(id)
-        .execute(op.as_executor())
-        .await?;
-        Ok(())
-    }
-
-    /// Direct deletion takes the conflicting row lock before marking owned
-    /// sandboxes. Creators hold this shared lock until their operation completes.
-    pub(crate) async fn lock_active_in_op(
+    /// Holds a shared row lock until the caller's op completes so a concurrent
+    /// deletion intent waits before marking owned sandboxes `Deleting`.
+    pub(super) async fn lock_active_in_op(
+        &self,
         op: &mut DbOp<'_>,
         id: WorkflowDefinitionId,
     ) -> Result<bool, sqlx::Error> {
@@ -58,12 +51,46 @@ impl WorkflowDefinitionRepo {
     }
 
     pub(super) async fn lock_for_run_in_op(
+        &self,
         op: &mut DbOp<'_>,
         id: WorkflowDefinitionId,
     ) -> Result<(), super::WorkflowError> {
-        if !Self::lock_active_in_op(op, id).await? {
+        if !self.lock_active_in_op(op, id).await? {
             return Err(super::WorkflowError::DeletionPending(id));
         }
+        Ok(())
+    }
+
+    /// Takes `FOR NO KEY UPDATE` (same lock level as `UPDATE`) so concurrent
+    /// writers serialize cleanly without lock-upgrade deadlocks.
+    pub(super) async fn lock_for_update_in_op(
+        &self,
+        op: &mut DbOp<'_>,
+        id: WorkflowDefinitionId,
+    ) -> Result<(), super::WorkflowError> {
+        let active: Option<bool> = sqlx::query_scalar(
+            "SELECT NOT deletion_pending FROM workflow_definitions WHERE id = $1 AND NOT deleted FOR NO KEY UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(op.as_executor())
+        .await?;
+        if active != Some(true) {
+            return Err(super::WorkflowError::DeletionPending(id));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn lock_for_delete_in_op(
+        &self,
+        op: &mut DbOp<'_>,
+        id: WorkflowDefinitionId,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "SELECT 1 FROM workflow_definitions WHERE id = $1 AND NOT deleted FOR NO KEY UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(op.as_executor())
+        .await?;
         Ok(())
     }
 
@@ -106,16 +133,17 @@ impl WorkflowDefinitionRepo {
         Ok(row.map(|(d,)| d).unwrap_or(false))
     }
 
-    /// Standalone liveness read (no op): `true` when the row is present and
-    /// not soft-deleted. A missing row reads as not-live. Used by the library
+    /// Standalone liveness read (no op): `true` when the row is present,
+    /// not soft-deleted, and not pending deletion. Used by the library
     /// forward-sync write job's liveness check.
     pub async fn is_live(&self, id: WorkflowDefinitionId) -> Result<bool, sqlx::Error> {
-        let row: Option<(bool,)> =
-            sqlx::query_as("SELECT deleted FROM workflow_definitions WHERE id = $1")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(matches!(row, Some((false,))))
+        let row: Option<(bool,)> = sqlx::query_as(
+            "SELECT (NOT deleted AND NOT deletion_pending) FROM workflow_definitions WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(matches!(row, Some((true,))))
     }
 
     pub async fn maybe_find_by_canonical_path_in_op(

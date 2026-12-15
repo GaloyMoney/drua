@@ -108,6 +108,11 @@ impl JobRunner for TriggerCronRunner {
             }
         };
 
+        if definition.deletion_pending {
+            tracing::info!("definition is being deleted; cron schedule terminating");
+            return Ok(JobCompletion::Complete);
+        }
+
         let (schedule, timezone) = match &definition.trigger {
             WorkflowTrigger::Cron {
                 schedule, timezone, ..
@@ -129,6 +134,7 @@ impl JobRunner for TriggerCronRunner {
         });
 
         match super::Workflows::spawn_run_static(
+            &self.definitions,
             &self.runs,
             &self.execute_run_spawner,
             definition,
@@ -143,6 +149,10 @@ impl JobRunner for TriggerCronRunner {
                 tracing::info!(
                     "cron-triggered run suppressed by trigger condition; schedule continues"
                 );
+            }
+            Err(super::WorkflowError::DeletionPending(_)) => {
+                tracing::info!("definition is being deleted; cron schedule terminating");
+                return Ok(JobCompletion::Complete);
             }
             Err(e) => {
                 tracing::warn!(error = %e, "cron-triggered run spawn failed; continuing schedule");

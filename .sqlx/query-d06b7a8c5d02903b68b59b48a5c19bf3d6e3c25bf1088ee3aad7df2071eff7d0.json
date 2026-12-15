@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH updated AS (UPDATE workflow_definitions SET project_id = $2, name = $3, provider = $4, deletion_pending = $5, deleted = TRUE WHERE id = $1 RETURNING id) INSERT INTO workflow_definition_events (id, recorded_at, sequence, event_type, event) SELECT updated.id, COALESCE($6, NOW()), ROW_NUMBER() OVER () + $7, unnested.event_type, unnested.event FROM updated CROSS JOIN UNNEST($8::TEXT[], $9::JSONB[]) AS unnested(event_type, event) RETURNING recorded_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "recorded_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Bool",
+        "Timestamptz",
+        "Int8",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d06b7a8c5d02903b68b59b48a5c19bf3d6e3c25bf1088ee3aad7df2071eff7d0"
+}

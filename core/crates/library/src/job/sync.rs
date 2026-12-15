@@ -17,7 +17,7 @@ pub(crate) const LIBRARY_SYNC_JOB: &str = "library.sync";
 
 #[derive(Debug, Clone)]
 pub(crate) struct CommitTick {
-    pub head: String,
+    pub head: Option<String>,
 }
 
 pub type HeadAdvancedHook = Arc<
@@ -138,17 +138,20 @@ impl LibrarySyncRunner {
         tick: CommitTick,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.retry_pending(current_job, state).await?;
-        if state.last_processed_head.as_deref() == Some(tick.head.as_str()) {
+        let Some(head) = tick.head else {
+            return Ok(());
+        };
+        if state.last_processed_head.as_deref() == Some(head.as_str()) {
             return Ok(());
         }
         let deltas = match self
             .git
-            .external_changes_since(state.last_processed_head.as_deref(), &tick.head)
+            .external_changes_since(state.last_processed_head.as_deref(), &head)
             .await
         {
             Ok(deltas) => deltas,
             Err(e) => {
-                tracing::warn!(error = %e, head = %tick.head, "library.sync: could not read changes");
+                tracing::warn!(error = %e, head = %head, "library.sync: could not read changes");
                 return Ok(());
             }
         };
@@ -176,10 +179,10 @@ impl LibrarySyncRunner {
             }
         }
         drop(importers);
-        state.last_processed_head = Some(tick.head.clone());
+        state.last_processed_head = Some(head.clone());
         current_job.update_execution_state(&*state).await?;
         for hook in self.head_advanced_hooks.read().await.iter() {
-            hook(tick.head.clone()).await;
+            hook(head.clone()).await;
         }
         Ok(())
     }
@@ -197,36 +200,52 @@ impl LibrarySyncRunner {
         let mut index = 0;
         while index < state.pending.len() {
             let delta = &state.pending[index];
-            let importer = importers.iter().find(|i| i.matches(&delta.path));
-            if let Some(importer) = importer.filter(|_| !blocked.contains(&delta.path)) {
-                match self.dispatch(current_job, importer.as_ref(), delta).await {
-                    Ok(mut op) => {
-                        // A restart must see both the import and its acknowledgement.
-                        state.pending.remove(index);
-                        current_job
-                            .update_execution_state_in_op(&mut op, state)
-                            .await?;
-                        op.commit().await?;
-                        continue;
-                    }
-                    Err(e)
-                        if delta.kind != DeltaKind::Deleted
-                            && matches!(
-                                e.downcast_ref::<UpsertError>(),
-                                Some(UpsertError::Parse(_) | UpsertError::InvalidContent(_))
-                            ) =>
-                    {
-                        // Dispatch rolled back. Acknowledge just this immutable revision.
-                        tracing::warn!(error = %e, path = %delta.path, blob = %delta.file_hash,
-                            "library.sync: rejected invalid queued revision");
-                        state.pending.remove(index);
-                        current_job.update_execution_state(&*state).await?;
-                        continue;
-                    }
-                    Err(e) => {
-                        tracing::warn!(error = %e, path = %delta.path, "library.sync: retry failed");
-                        blocked.insert(delta.path.clone());
-                    }
+            if blocked.contains(&delta.path) {
+                index += 1;
+                continue;
+            }
+            let Some(importer) = importers.iter().find(|i| i.matches(&delta.path)) else {
+                tracing::warn!(
+                    path = %delta.path,
+                    "library.sync: dropping pending delta with no matching importer"
+                );
+                let mut next_state = state.clone();
+                next_state.pending.remove(index);
+                current_job.update_execution_state(&next_state).await?;
+                *state = next_state;
+                continue;
+            };
+            match self.dispatch(current_job, importer.as_ref(), delta).await {
+                Ok(mut op) => {
+                    // A restart must see both the import and its acknowledgement.
+                    let mut next_state = state.clone();
+                    next_state.pending.remove(index);
+                    current_job
+                        .update_execution_state_in_op(&mut op, &next_state)
+                        .await?;
+                    op.commit().await?;
+                    *state = next_state;
+                    continue;
+                }
+                Err(e)
+                    if delta.kind != DeltaKind::Deleted
+                        && matches!(
+                            e.downcast_ref::<UpsertError>(),
+                            Some(UpsertError::Parse(_) | UpsertError::InvalidContent(_))
+                        ) =>
+                {
+                    // Dispatch rolled back. Acknowledge just this immutable revision.
+                    tracing::warn!(error = %e, path = %delta.path, blob = %delta.file_hash,
+                        "library.sync: rejected invalid queued revision");
+                    let mut next_state = state.clone();
+                    next_state.pending.remove(index);
+                    current_job.update_execution_state(&next_state).await?;
+                    *state = next_state;
+                    continue;
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, path = %delta.path, "library.sync: retry failed");
+                    blocked.insert(delta.path.clone());
                 }
             }
             index += 1;
@@ -241,6 +260,9 @@ impl LibrarySyncRunner {
         importer: &dyn LibraryImporter,
         delta: &CommitDelta,
     ) -> Result<es_entity::DbOp<'static>, Box<dyn std::error::Error + Send + Sync>> {
+        if delta.kind == DeltaKind::Deleted {
+            importer.prepare_delete(&delta.path, &delta.content).await?;
+        }
         let mut op = current_job.begin_op().await?;
         match delta.kind {
             DeltaKind::Deleted => {

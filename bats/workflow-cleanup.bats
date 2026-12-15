@@ -64,6 +64,8 @@ SQL
   }
   wait_for grep -q 'DELETE .*sandboxes/sb-.* 503 ' api.log
   [ "$(deleted_flags)" = 'f|f' ]
+  [ "$(psql "$PG_CON" -Atc "SELECT deletion_pending FROM workflow_definitions WHERE id='$wid'")" = t ]
+  [ "$(psql "$PG_CON" -Atc "SELECT event->>'state' FROM sandbox_events WHERE id='$sid' ORDER BY sequence DESC LIMIT 1")" = deleting ]
   [ "$(grep -c persistentvolumeclaims api.log)" -eq 0 ]
 
   local independent replacement other_path invalid_blob

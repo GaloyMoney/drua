@@ -70,6 +70,7 @@ pub enum WorkflowDefinitionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         space_writes: Option<SpaceWritesDecl>,
     },
+    DeletionRequested,
 }
 
 #[derive(EsEntity, Builder)]
@@ -98,10 +99,22 @@ pub struct WorkflowDefinition {
     pub(crate) original_path: Option<String>,
     #[builder(default)]
     pub space_writes: SpaceWritesDecl,
+    #[builder(default)]
+    pub deletion_pending: bool,
     events: EntityEvents<WorkflowDefinitionEvent>,
 }
 
 impl WorkflowDefinition {
+    pub fn mark_deleting(&mut self) -> Idempotent<()> {
+        idempotency_guard!(
+            self.events.iter_all(),
+            already_applied: WorkflowDefinitionEvent::DeletionRequested
+        );
+        self.deletion_pending = true;
+        self.events.push(WorkflowDefinitionEvent::DeletionRequested);
+        Idempotent::Executed(())
+    }
+
     pub fn provider(&self) -> Option<String> {
         match &self.trigger {
             WorkflowTrigger::Webhook {
@@ -474,6 +487,9 @@ impl TryFromEvents<WorkflowDefinitionEvent> for WorkflowDefinition {
                         builder = builder.space_writes(sw.clone());
                     }
                 }
+                WorkflowDefinitionEvent::DeletionRequested => {
+                    builder = builder.deletion_pending(true);
+                }
             }
         }
 
@@ -511,6 +527,10 @@ pub struct NewWorkflowDefinition {
 impl NewWorkflowDefinition {
     pub fn builder() -> NewWorkflowDefinitionBuilder {
         NewWorkflowDefinitionBuilder::default().id(WorkflowDefinitionId::new())
+    }
+
+    pub fn deletion_pending(&self) -> bool {
+        false
     }
 
     pub fn provider(&self) -> Option<String> {
@@ -886,5 +906,22 @@ mod tests {
             &def.sandboxes[0],
             WorkflowSandboxDecl::Preexisting { name } if name == "investigation"
         ));
+    }
+
+    #[test]
+    fn mark_deleting_is_idempotent_event_sourced_and_skips_library_sync() {
+        use drua_library::LibrarySynced;
+
+        let mut def = build();
+        assert!(!def.deletion_pending);
+        assert!(def.mark_deleting().did_execute());
+        assert!(def.deletion_pending);
+        assert!(!def.mark_deleting().did_execute());
+        assert!(!WorkflowDefinition::is_content_event(
+            &WorkflowDefinitionEvent::DeletionRequested
+        ));
+
+        let hydrated = WorkflowDefinition::try_from_events(def.events.clone()).unwrap();
+        assert!(hydrated.deletion_pending);
     }
 }

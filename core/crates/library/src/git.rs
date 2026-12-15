@@ -160,12 +160,29 @@ fn strip(prefix: &str, path: &str) -> String {
     path.strip_prefix(prefix).unwrap_or(path).to_string()
 }
 
+mod base64_bytes {
+    use base64::Engine;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let encoded = String::deserialize(deserializer)?;
+        base64::engine::general_purpose::STANDARD
+            .decode(&encoded)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CommitDelta {
     pub path: String,
     pub kind: DeltaKind,
     pub file_hash: GitFileHash,
     /// For deletions, the removed blob. For additions and modifications, the new blob.
+    #[serde(with = "base64_bytes")]
     pub content: Vec<u8>,
 }
 
@@ -436,8 +453,8 @@ impl GitEngine {
     }
 
     /// Diff between two commits (None `from` = walk all of `to`'s tree as Added)
-    /// returning each changed path with its blob content at `to` (or empty for
-    /// deletes).
+    /// returning each changed path with its blob content at `to` (or the removed
+    /// blob for deletes).
     #[tracing::instrument(name = "library.git.changes_since", skip_all)]
     pub async fn changes_since(
         &self,
@@ -4933,5 +4950,21 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&origin_dir);
         let _ = std::fs::remove_dir_all(&local_dir);
+    }
+
+    #[test]
+    fn commit_delta_serializes_content_as_base64_string() {
+        let delta = CommitDelta {
+            path: "runtime/projects/p/workflows/w.yml".to_string(),
+            kind: DeltaKind::Deleted,
+            file_hash: GitFileHash::new("abc123"),
+            content: b"id: 123\nname: cleanup\n".to_vec(),
+        };
+        let value = serde_json::to_value(&delta).unwrap();
+        assert!(value["content"].is_string());
+        let decoded: CommitDelta = serde_json::from_value(value).unwrap();
+        assert_eq!(decoded.path, delta.path);
+        assert_eq!(decoded.kind, DeltaKind::Deleted);
+        assert_eq!(decoded.content, delta.content);
     }
 }

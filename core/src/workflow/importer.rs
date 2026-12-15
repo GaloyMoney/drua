@@ -4,6 +4,7 @@ use drua_library::{
     DocType as DruaDocType, GitFileHash, LibraryImporter, SearchableFields, UpsertError,
 };
 
+use crate::primitives::{ProjectId, WorkflowDefinitionId};
 use crate::project::Projects;
 use crate::workflow::yaml::parse_workflow_yaml;
 use crate::workflow::{WorkflowError, Workflows};
@@ -22,6 +23,41 @@ impl WorkflowsImporter {
             workflows,
             projects,
         }
+    }
+
+    async fn resolve_delete_target(
+        &self,
+        path: &str,
+        content: &[u8],
+    ) -> Result<Option<(ProjectId, Option<WorkflowDefinitionId>)>, UpsertError> {
+        let Some(project_name) = crate::workflow::yaml::project_name_from_workflow_path(path)
+        else {
+            return Ok(None);
+        };
+        let project = match self.projects.find_by_name(&project_name).await {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                tracing::debug!(
+                    project_name,
+                    path,
+                    "workflow delete references unknown project; skipping"
+                );
+                return Ok(None);
+            }
+            Err(e) => {
+                return Err(UpsertError::Other(format!(
+                    "project lookup failed for {project_name}: {e}"
+                )))
+            }
+        };
+        // Id-aware backstop to the projection trailer: only soft-delete when
+        // the removed blob's embedded id matches the live workflow at this
+        // (project, name) path. Unparseable content → `None` → skip (fail-safe).
+        let removed_id = std::str::from_utf8(content)
+            .ok()
+            .and_then(|c| parse_workflow_yaml(c, path))
+            .map(|p| p.workflow_id);
+        Ok(Some((project.id, removed_id)))
     }
 }
 
@@ -98,9 +134,13 @@ impl LibraryImporter for WorkflowsImporter {
                 | WorkflowError::InvalidTimezone(_)
                 | WorkflowError::InvalidCondition(_)
                 | WorkflowError::InvalidSpaceWrites(_)
-                | WorkflowError::InvalidTemplateRef(_) => {
-                    UpsertError::InvalidContent(e.to_string())
-                }
+                | WorkflowError::InvalidTemplateRef(_)
+                | WorkflowError::BuildEntity(_)
+                | WorkflowError::InvalidDefinition(_)
+                | WorkflowError::InvalidStep(_)
+                | WorkflowError::DuplicateSandboxName(_)
+                | WorkflowError::UndeclaredSandbox(_)
+                | WorkflowError::DeletionPending(_) => UpsertError::InvalidContent(e.to_string()),
                 _ => UpsertError::Other(format!("workflow upsert: {e}")),
             })?;
 
@@ -111,45 +151,30 @@ impl LibraryImporter for WorkflowsImporter {
         true
     }
 
+    async fn prepare_delete(&self, path: &str, content: &[u8]) -> Result<(), UpsertError> {
+        let Some((project_id, removed_id)) = self.resolve_delete_target(path, content).await?
+        else {
+            return Ok(());
+        };
+        self.workflows
+            .prepare_delete_by_path(project_id, path, removed_id)
+            .await
+            .map_err(|e| UpsertError::Other(format!("workflow reverse-delete prepare: {e}")))
+    }
+
     async fn delete_in_op(
         &self,
         op: &mut es_entity::DbOp<'_>,
         path: &str,
         content: &[u8],
     ) -> Result<Option<uuid::Uuid>, UpsertError> {
-        let Some(project_name) = crate::workflow::yaml::project_name_from_workflow_path(path)
+        let Some((project_id, removed_id)) = self.resolve_delete_target(path, content).await?
         else {
             return Ok(None);
         };
-        let project = match self.projects.find_by_name(&project_name).await {
-            Ok(Some(p)) => p,
-            Ok(None) => {
-                tracing::debug!(
-                    project_name,
-                    path,
-                    "workflow delete references unknown project; skipping"
-                );
-                return Ok(None);
-            }
-            Err(e) => {
-                return Err(UpsertError::Other(format!(
-                    "project lookup failed for {project_name}: {e}"
-                )))
-            }
-        };
-        // Id-aware backstop to the projection trailer: only soft-delete when
-        // the removed blob's embedded id matches the live workflow at this
-        // (project, name) path. A historical (pre-trailer) prune-orphan or an
-        // external removal of a stale generation's file thus can't take down a
-        // freshly recreated workflow sharing the path. Unparseable content →
-        // `None` → skip (fail-safe).
-        let removed_id = std::str::from_utf8(content)
-            .ok()
-            .and_then(|c| parse_workflow_yaml(c, path))
-            .map(|p| p.workflow_id);
         let deleted = self
             .workflows
-            .delete_by_path_in_op(op, project.id, path, removed_id)
+            .delete_by_path_in_op(op, project_id, path, removed_id)
             .await
             .map_err(|e| UpsertError::Other(format!("workflow reverse-delete: {e}")))?;
         Ok(deleted.map(uuid::Uuid::from))

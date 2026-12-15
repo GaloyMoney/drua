@@ -3,7 +3,8 @@ mod entity;
 pub mod error;
 pub(crate) mod repo;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use es_entity::*;
@@ -37,6 +38,9 @@ pub struct Sandboxes {
     /// leak an `Errored` sandbox + a half-baked workspace when the
     /// /initialize-time clone would fail.
     allowlist: Arc<drua_git_proxy::Allowlist>,
+    /// Per-sandbox in-process lock serializing runtime creation against teardown
+    /// without holding a Postgres transaction across external K8s/local I/O.
+    runtime_locks: Arc<Mutex<HashMap<SandboxId, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl Sandboxes {
@@ -82,7 +86,29 @@ impl Sandboxes {
             repo: SandboxRepo::new(pool),
             admin,
             allowlist,
+            runtime_locks: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    fn runtime_lock(&self, id: SandboxId) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self
+            .runtime_locks
+            .lock()
+            .expect("sandbox runtime_locks poisoned");
+        Arc::clone(
+            map.entry(id)
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+    }
+
+    fn gc_runtime_lock(&self, id: SandboxId) {
+        let mut map = self
+            .runtime_locks
+            .lock()
+            .expect("sandbox runtime_locks poisoned");
+        if map.get(&id).is_some_and(|l| Arc::strong_count(l) == 1) {
+            map.remove(&id);
+        }
     }
 
     /// One-line description of the git-proxy push policy for this
@@ -209,7 +235,7 @@ impl Sandboxes {
 
     /// Lifecycle: create → wait_ready (→ Initializing) → initialize (→ Ready).
     /// Failures route through `record_error` → `Errored` + `ProvisioningFailed`.
-    fn spawn_sandbox_creation(&self, id: SandboxId) {
+    pub(crate) fn spawn_sandbox_creation(&self, id: SandboxId) {
         let me = self.clone();
         tokio::spawn(async move {
             me.run_creation_lifecycle(id).await;
@@ -238,9 +264,19 @@ impl Sandboxes {
         let name = sandbox.resource_name();
         tracing::Span::current().record("sandbox_name", name.as_str());
 
-        if let Err((step, error)) = self.create_runtime(&sandbox, &name).await {
-            self.record_error(id, &name, step, error.to_string()).await;
-            return;
+        match self.create_runtime(&sandbox, &name).await {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::info!(
+                    sandbox = %name,
+                    "sandbox provisioning aborted: deletion in progress"
+                );
+                return;
+            }
+            Err((step, error)) => {
+                self.record_error(id, &name, step, error.to_string()).await;
+                return;
+            }
         }
 
         let view = match self
@@ -293,30 +329,71 @@ impl Sandboxes {
         }
     }
 
+    async fn is_deleting_or_missing(&self, id: SandboxId) -> Result<bool, SandboxError> {
+        Ok(match self.repo.maybe_find_by_id(id).await? {
+            None => true,
+            Some(sb) => sb.state == SandboxState::Deleting,
+        })
+    }
+
     async fn create_runtime(
         &self,
         sandbox: &Sandbox,
         name: &str,
-    ) -> Result<(), (&'static str, SandboxError)> {
-        // A queued provisioning task may start after direct deletion. Holding
-        // this lock through creation also lets teardown wait for an in-flight create.
-        let _creation_guard = if let Some(id) = sandbox.workflow_id {
-            let mut op = self.begin_op().await.map_err(|e| ("create_sandbox", e))?;
-            Self::ensure_workflow_active(&mut op, id)
-                .await
-                .map_err(|e| ("create_sandbox", e))?;
-            Some(op)
-        } else {
-            None
-        };
+    ) -> Result<bool, (&'static str, SandboxError)> {
+        let lock = self.runtime_lock(sandbox.id);
+        let guard = lock.lock().await;
+        let result = self.create_runtime_locked(sandbox, name).await;
+        drop(guard);
+        drop(lock);
+        self.gc_runtime_lock(sandbox.id);
+        result
+    }
+
+    async fn create_runtime_locked(
+        &self,
+        sandbox: &Sandbox,
+        name: &str,
+    ) -> Result<bool, (&'static str, SandboxError)> {
+        if self
+            .is_deleting_or_missing(sandbox.id)
+            .await
+            .map_err(|e| ("create_sandbox", e))?
+        {
+            return Ok(false);
+        }
         match self.admin.delete_sandbox(name).await {
             Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
             Err(e) => return Err(("pre_create_delete", e.into())),
         }
-        self.admin
-            .create_sandbox(name, &sandbox.specs)
+        let create_result = self.admin.create_sandbox(name, &sandbox.specs).await;
+        // Cross-replica safety: if deletion intent landed while create_sandbox was
+        // in flight, tear down any Sandbox/PVC we just created without holding a DB tx.
+        if self
+            .is_deleting_or_missing(sandbox.id)
             .await
-            .map(|_| ())
+            .unwrap_or(false)
+        {
+            if let Err(e) = self.admin.delete_sandbox(name).await {
+                if !matches!(e, sandbox::AdminError::NotFound(_)) {
+                    tracing::warn!(
+                        sandbox = %name,
+                        error = %e,
+                        "compensating delete_sandbox after concurrent deletion failed"
+                    );
+                }
+            }
+            if let Err(e) = self.admin.delete_pvcs(name).await {
+                tracing::warn!(
+                    sandbox = %name,
+                    error = %e,
+                    "compensating delete_pvcs after concurrent deletion failed"
+                );
+            }
+            return Ok(false);
+        }
+        create_result
+            .map(|_| true)
             .map_err(|e| ("create_sandbox", e.into()))
     }
 
@@ -528,20 +605,8 @@ impl Sandboxes {
     /// decl name plus a workflow short-id suffix so two workflows can
     /// declare the same sandbox name without violating the unique
     /// `(project_id, name)` index.
-    async fn ensure_workflow_active(
-        op: &mut DbOp<'_>,
-        id: WorkflowDefinitionId,
-    ) -> Result<(), SandboxError> {
-        if !crate::workflow::repo::WorkflowDefinitionRepo::lock_active_in_op(op, id).await? {
-            return Err(SandboxError::NotReady {
-                state: "workflow deletion pending".into(),
-            });
-        }
-        Ok(())
-    }
-
     #[instrument(name = "domain.sandbox.create_for_workflow_in_op", skip(self, op))]
-    async fn create_for_workflow_in_op(
+    pub(crate) async fn create_for_workflow_in_op(
         &self,
         op: &mut DbOp<'_>,
         project_id: ProjectId,
@@ -550,7 +615,6 @@ impl Sandboxes {
         specs: SandboxSpecs,
         mode: SandboxMode,
     ) -> Result<Sandbox, SandboxError> {
-        Self::ensure_workflow_active(op, workflow_id).await?;
         self.validate_repo_mode(&mode)?;
         let storage_name = Self::workflow_sandbox_storage_name(workflow_id, &name.into());
         let id = SandboxId::new();
@@ -745,7 +809,20 @@ impl Sandboxes {
 
     async fn restart_inner(&self, id: SandboxId) -> Result<Sandbox, SandboxError> {
         let mut op = self.repo.begin_op().await?;
-        let mut sandbox = self.repo.find_by_id_in_op(&mut op, id).await?;
+        let sandbox = self.restart_in_op(&mut op, id).await?;
+        op.commit().await?;
+        self.spawn_sandbox_creation(id);
+        Ok(sandbox)
+    }
+
+    #[instrument(name = "domain.sandbox.restart_in_op", skip(self, op))]
+    pub(crate) async fn restart_in_op(
+        &self,
+        op: &mut DbOp<'_>,
+        id: SandboxId,
+    ) -> Result<Sandbox, SandboxError> {
+        self.repo.lock_for_update_in_op(op, id).await?;
+        let mut sandbox = self.repo.find_by_id_in_op(&mut *op, id).await?;
 
         // Refuse to restart while the creation lifecycle is still in
         // flight — spawning a second one would race the running
@@ -772,10 +849,8 @@ impl Sandboxes {
         }
 
         if sandbox.provisioning().did_execute() {
-            self.repo.update_in_op(&mut op, &mut sandbox).await?;
+            self.repo.update_in_op(op, &mut sandbox).await?;
         }
-        op.commit().await?;
-        self.spawn_sandbox_creation(id);
         Ok(sandbox)
     }
 
@@ -922,8 +997,10 @@ impl Sandboxes {
     ) -> Result<(), SandboxError> {
         for sandbox in self.list_all_for_project_in_op(op, project_id).await? {
             let resource_name = sandbox.resource_name();
-            if sandbox.state != SandboxState::Suspended {
-                if let Err(e) = self.admin.delete_sandbox(&resource_name).await {
+            // Suspension is best effort; the resource can still own live pods.
+            match self.admin.delete_sandbox(&resource_name).await {
+                Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
+                Err(e) => {
                     tracing::warn!(
                         sandbox_id = %sandbox.id,
                         sandbox = %resource_name,
@@ -947,11 +1024,15 @@ impl Sandboxes {
         Ok(())
     }
 
+    #[instrument(name = "domain.sandbox.mark_workflow_deleting_in_op", skip(self, op))]
     pub(crate) async fn mark_workflow_deleting_in_op(
         &self,
         op: &mut DbOp<'_>,
         workflow_id: WorkflowDefinitionId,
     ) -> Result<(), SandboxError> {
+        self.repo
+            .lock_workflow_for_update_in_op(op, workflow_id)
+            .await?;
         for mut sandbox in self.list_all_for_workflow_id_in_op(op, workflow_id).await? {
             if sandbox.deleting().did_execute() {
                 self.repo.update_in_op(op, &mut sandbox).await?;
@@ -960,24 +1041,46 @@ impl Sandboxes {
         Ok(())
     }
 
+    /// Tear down K8s/local runtime resources and PVCs for all sandboxes owned
+    /// by `workflow_id` outside of any Postgres transaction.
+    #[instrument(name = "domain.sandbox.teardown_for_workflow", skip(self))]
+    pub(crate) async fn teardown_for_workflow(
+        &self,
+        workflow_id: WorkflowDefinitionId,
+    ) -> Result<(), SandboxError> {
+        let mut op = self.repo.begin_op().await?;
+        let sandboxes = self
+            .list_all_for_workflow_id_in_op(&mut op, workflow_id)
+            .await?;
+        drop(op);
+        for sandbox in sandboxes {
+            let lock = self.runtime_lock(sandbox.id);
+            let guard = lock.lock().await;
+            let resource_name = sandbox.resource_name();
+            // Suspension is best effort. The resource can still own live pods.
+            let delete_res = match self.admin.delete_sandbox(&resource_name).await {
+                Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {
+                    self.admin.delete_pvcs(&resource_name).await
+                }
+                Err(e) => Err(e),
+            };
+            drop(guard);
+            drop(lock);
+            self.gc_runtime_lock(sandbox.id);
+            delete_res?;
+        }
+        Ok(())
+    }
+
     #[instrument(
-        name = "domain.sandbox.cascade_delete_for_workflow_id_in_op",
+        name = "domain.sandbox.soft_delete_for_workflow_id_in_op",
         skip(self, op)
     )]
-    pub async fn cascade_delete_for_workflow_id_in_op(
+    pub(crate) async fn soft_delete_for_workflow_id_in_op(
         &self,
         op: &mut DbOp<'_>,
         workflow_id: WorkflowDefinitionId,
     ) -> Result<(), SandboxError> {
-        for sandbox in self.list_all_for_workflow_id_in_op(op, workflow_id).await? {
-            let resource_name = sandbox.resource_name();
-            // Suspension is best effort. The resource can still own live pods.
-            match self.admin.delete_sandbox(&resource_name).await {
-                Ok(()) | Err(sandbox::AdminError::NotFound(_)) => {}
-                Err(e) => return Err(e.into()),
-            }
-            self.admin.delete_pvcs(&resource_name).await?;
-        }
         self.repo
             .cascade_delete_for_workflow_id_in_op(op, workflow_id)
             .await?;

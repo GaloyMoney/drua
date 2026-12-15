@@ -179,11 +179,13 @@ impl Library {
                 match git.fetch_and_head().await {
                     Ok(Some(head)) => {
                         // An unchanged head can still have pending workflow cleanup.
-                        tick_tx.send_replace(Some(CommitTick { head }));
+                        tick_tx.send_replace(Some(CommitTick { head: Some(head) }));
                     }
                     Ok(None) => {}
                     Err(e) => {
                         tracing::warn!(error = %e, "library fetcher: fetch failed");
+                        // Still wake sync so pending non-Git cleanup can retry.
+                        tick_tx.send_replace(Some(CommitTick { head: None }));
                     }
                 }
             }

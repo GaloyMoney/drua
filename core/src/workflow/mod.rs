@@ -478,6 +478,14 @@ impl Workflows {
         let file_hash = drua_library::GitFileHash::new(rendered);
 
         if let Some(mut existing) = self.repo.maybe_find_by_id(workflow_id).await? {
+            if existing.deletion_pending {
+                tracing::info!(
+                    %workflow_id,
+                    path = %original_path,
+                    "skipping library import for workflow pending deletion"
+                );
+                return Ok(None);
+            }
             // Same non-cron → cron rule as `update`: only a fresh
             // transition needs a spawn; cron → cron is picked up by
             // the in-flight job, cron → other is handled by the
@@ -983,6 +991,9 @@ impl Workflows {
             AuthVerb::Update,
             AuthResource::Workflow(definition.project_id, Some(definition.id)),
         )?;
+        if definition.deletion_pending {
+            return Err(WorkflowError::DeletionPending(id));
+        }
 
         if let Some(t) = trigger.as_ref() {
             Self::validate_trigger(t)?;
@@ -1025,6 +1036,7 @@ impl Workflows {
             .did_execute()
         {
             let mut op = self.repo.begin_op().await?;
+            self.repo.lock_for_update_in_op(&mut op, id).await?;
             self.populate_attribution().await;
             self.repo.update_in_op(&mut op, &mut definition).await?;
             let is_cron = matches!(definition.trigger, WorkflowTrigger::Cron { .. });
@@ -1375,7 +1387,9 @@ impl Workflows {
 
     async fn commit_resume(&self, run: &mut WorkflowRun) -> Result<(), WorkflowError> {
         let mut op = self.run_repo.begin_op().await?;
-        WorkflowDefinitionRepo::lock_for_run_in_op(&mut op, run.definition_id).await?;
+        self.repo
+            .lock_for_run_in_op(&mut op, run.definition_id)
+            .await?;
         self.run_repo.update_in_op(&mut op, run).await?;
         let queue_id = format!("workflow:{}", run.definition_id);
         // Re-spawn under a fresh JobId: the run's original ExecuteRun job (id =
@@ -1400,6 +1414,7 @@ impl Workflows {
         trigger_context: serde_json::Value,
     ) -> Result<Option<WorkflowRun>, WorkflowError> {
         Self::spawn_run_static(
+            &self.repo,
             &self.run_repo,
             &self.execute_run_spawner,
             definition,
@@ -1409,6 +1424,7 @@ impl Workflows {
     }
 
     pub(crate) async fn spawn_run_static(
+        definitions: &WorkflowDefinitionRepo,
         run_repo: &WorkflowRunRepo,
         execute_run_spawner: &::job::JobSpawner<ExecuteRunConfig>,
         definition: WorkflowDefinition,
@@ -1459,7 +1475,9 @@ impl Workflows {
             .map_err(|e| WorkflowError::BuildEntity(e.to_string()))?;
 
         let mut op = run_repo.begin_op().await?;
-        WorkflowDefinitionRepo::lock_for_run_in_op(&mut op, definition.id).await?;
+        definitions
+            .lock_for_run_in_op(&mut op, definition.id)
+            .await?;
         let run = run_repo.create_in_op(&mut op, new).await?;
 
         let queue_id = format!("workflow:{}", definition.id);
@@ -1643,6 +1661,49 @@ impl Workflows {
         Ok(())
     }
 
+    /// Publishes deletion intent (event-sourced `DeletionRequested` + sandbox
+    /// `Deleting`) in a short DB op, then tears down external runtime/PVC
+    /// resources outside any Postgres transaction.
+    pub(crate) async fn prepare_workflow_teardown(
+        &self,
+        id: WorkflowDefinitionId,
+    ) -> Result<(), WorkflowError> {
+        let mut intent = self.repo.begin_op().await?;
+        self.repo.lock_for_delete_in_op(&mut intent, id).await?;
+        if let Some(mut workflow) = self.repo.maybe_find_by_id_in_op(&mut intent, id).await? {
+            if workflow.mark_deleting().did_execute() {
+                self.repo.update_in_op(&mut intent, &mut workflow).await?;
+            }
+            self.sandboxes
+                .mark_workflow_deleting_in_op(&mut intent, id)
+                .await?;
+        }
+        intent.commit().await?;
+        self.sandboxes.teardown_for_workflow(id).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn prepare_delete_by_path(
+        &self,
+        project_id: ProjectId,
+        path: &str,
+        expected_id: Option<WorkflowDefinitionId>,
+    ) -> Result<(), WorkflowError> {
+        let mut op = self.repo.begin_op().await?;
+        let workflow = self
+            .repo
+            .maybe_find_by_canonical_path_in_op(&mut op, project_id, path)
+            .await?;
+        drop(op);
+        let Some(workflow) = workflow else {
+            return Ok(());
+        };
+        if expected_id != Some(workflow.id) {
+            return Ok(());
+        }
+        self.prepare_workflow_teardown(workflow.id).await
+    }
+
     #[instrument(name = "core.workflow.delete", skip_all)]
     pub async fn delete(
         &self,
@@ -1658,28 +1719,27 @@ impl Workflows {
         Audit::record_project_id(workflow.project_id);
         Audit::record_workflow_id(workflow.id);
 
-        // External cleanup can succeed partially. Publish deletion intent before
-        // touching the runtime so a rollback cannot make the workflow runnable.
-        let mut intent = self.repo.begin_op().await?;
-        WorkflowDefinitionRepo::mark_deleting_in_op(&mut intent, id).await?;
-        self.sandboxes
-            .mark_workflow_deleting_in_op(&mut intent, id)
-            .await?;
-        intent.commit().await?;
-        let mut op = self.repo.begin_op().await?;
+        self.prepare_workflow_teardown(id).await?;
+
         let attribution = self.populate_attribution().await;
+        let mut op = self.repo.begin_op().await?;
+        let Some(workflow) = self.repo.maybe_find_by_id_in_op(&mut op, id).await? else {
+            return Ok(());
+        };
         self.enqueue_workflow_delete_in_op(&mut op, &workflow, attribution)
             .await?;
+        // Soft-delete the workflow first to preserve top-down lock order
+        // (`workflow_definitions` -> children) against concurrent run/sandbox ops.
+        self.repo.delete_in_op(&mut op, workflow).await?;
         self.agents
             .cascade_delete_for_workflow_id_in_op(&mut op, id)
             .await?;
         self.sandboxes
-            .cascade_delete_for_workflow_id_in_op(&mut op, id)
+            .soft_delete_for_workflow_id_in_op(&mut op, id)
             .await?;
         self.run_repo
             .cascade_delete_for_definition_in_op(&mut op, id)
             .await?;
-        self.repo.delete_in_op(&mut op, workflow).await?;
         op.commit().await?;
         Ok(())
     }
@@ -1712,6 +1772,9 @@ impl Workflows {
             return Ok(None);
         }
         let id = workflow.id;
+        // Soft-delete the workflow first to preserve top-down lock order
+        // (`workflow_definitions` -> children) against concurrent run/sandbox ops.
+        self.repo.delete_in_op(op, workflow).await?;
         self.library
             .search()
             .delete_in_op(op, id.into(), WORKFLOW_DOC_TYPE)
@@ -1720,12 +1783,11 @@ impl Workflows {
             .cascade_delete_for_workflow_id_in_op(op, id)
             .await?;
         self.sandboxes
-            .cascade_delete_for_workflow_id_in_op(op, id)
+            .soft_delete_for_workflow_id_in_op(op, id)
             .await?;
         self.run_repo
             .cascade_delete_for_definition_in_op(op, id)
             .await?;
-        self.repo.delete_in_op(op, workflow).await?;
         Ok(Some(id))
     }
 }
