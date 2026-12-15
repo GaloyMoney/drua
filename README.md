@@ -6,7 +6,7 @@ In modern banking, every actor — human or AI — must operate under clear
 governance, with isolated credentials and actions that are scoped, authorized,
 and reviewable. Drua is Galoy's open-source platform for running AI agents
 across engineering and bank operations — giving them safe, progressive-disclosure
-access to Concourse CI, Honeycomb, GitHub, Kubernetes, semantic code search,
+access to Concourse CI, SigNoz, GitHub, Kubernetes, semantic code search,
 and arbitrary MCP upstreams through a single interface.
 
 Built alongside [Lana](https://galoy.io) (Galoy's cloud-native core banking

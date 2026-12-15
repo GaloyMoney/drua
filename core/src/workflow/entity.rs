@@ -571,7 +571,7 @@ mod tests {
             .project_id(ProjectId::new())
             .name("test-flow")
             .trigger(WorkflowTrigger::Webhook {
-                provider: Some("honeycomb".into()),
+                provider: Some("zenduty".into()),
                 secret: "whsec_xxx".into(),
                 condition: None,
             })

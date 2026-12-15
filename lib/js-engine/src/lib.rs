@@ -987,7 +987,7 @@ mod tests {
         let result = engine()
             .execute(
                 r#"
-                const r = await tools.honeycomb.list_environments({ limit: 10 });
+                const r = await tools.signoz.list_services({ limit: 10 });
                 return r;
                 "#,
                 Arc::new(EchoDispatcher),
@@ -998,7 +998,7 @@ mod tests {
         // Nested dispatch joins server_toolName
         assert_eq!(
             result.value,
-            serde_json::json!({"tool": "honeycomb_list_environments", "args": {"limit": 10}})
+            serde_json::json!({"tool": "signoz_list_services", "args": {"limit": 10}})
         );
         assert_eq!(result.tool_calls_made, 1);
     }

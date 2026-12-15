@@ -542,7 +542,7 @@ static CALL_SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
         "properties": {
             "tool_name": {
                 "type": "string",
-                "description": "The prefixed tool name returned from search_tools (e.g. 'honeycomb_list_environments')"
+                "description": "The prefixed tool name returned from search_tools (e.g. 'signoz_list_services')"
             },
             "arguments": {
                 "type": "object",

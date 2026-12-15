@@ -21,7 +21,7 @@ pub struct Prompt {
     pub cache_key: Option<String>,
     /// Tracing-only attribution, never sent to a provider — a provider
     /// client records these onto its own request/stream spans (e.g.
-    /// `openai_client.send_prompt_streaming`) so Honeycomb can filter LLM
+    /// `openai_client.send_prompt_streaming`) so tracing queries can filter LLM
     /// spans by the agent/run that issued them without an ancestor-span
     /// join. See `review-curation-live-run4-2026-09-28.md` R5(a): today
     /// these spans carry no such attribute, so an environment-wide query

@@ -24,7 +24,7 @@
 //! `Error { message: <reject_code> }` for rejects;
 //! `metadata = {owner, repo, refs}`. Bytes / upstream HTTP status are
 //! NOT in the audit row — they're tracing fields on the handler span
-//! so Honeycomb can query them without the audit table bloating.
+//! so tracing can query them without the audit table bloating.
 
 use axum::{
     body::Body,
@@ -210,7 +210,7 @@ async fn git_receive_pack(
 
     // Mirror the accepted refs upstream. If the push fails the proxy
     // logs but still returns the local receive-pack success body —
-    // ops sees the upstream failure via Honeycomb (push_to_upstream's
+    // ops sees the upstream failure via tracing (push_to_upstream's
     // own span) and the audit row's outcome.
     let mirror_path = state
         .app

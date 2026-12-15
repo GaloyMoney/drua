@@ -222,10 +222,10 @@ galoyAgents:
       stackLimitBytes: "524288"
       timeoutMs: 420000
     mcpUpstreams: []
-    # - name: honeycomb
-    #   url: https://mcp.honeycomb.io/mcp
+    # - name: signoz
+    #   url: https://signoz-mcp.example.com/mcp
     #   category: observability
-    #   categoryDescription: "Distributed traces, SLOs, and query analysis"
+    #   categoryDescription: "Distributed traces, metrics, and query analysis"
     # - name: github
     #   url: https://api.githubcopilot.com/mcp/readonly
     #   toolPrefix: github
@@ -284,7 +284,7 @@ galoyAgents:
         #   documentMinHiddenBytes: 65536
         #   minHiddenPerPathBytes: 512
         #   perTool:
-        #     honeycomb_run_query:
+        #     signoz_search_traces:
         #       minHiddenBytes: 4096
   ## Optional postgres MCP sidecar exposing drua's own database to admins
   ## via MCP Streamable-HTTP at /mcp. Uses bytebase/dbhub (the same image

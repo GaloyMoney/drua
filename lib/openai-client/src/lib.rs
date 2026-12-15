@@ -219,7 +219,7 @@ impl OpenAiClient {
         OpenAiChatCompletionsError,
     > {
         // R5(a), review-curation-live-run4-2026-09-28.md: without these,
-        // an environment-wide Honeycomb query over this span mixes every
+        // an environment-wide trace query over this span mixes every
         // concurrent agent/workflow-run's turns together. `trace_agent_id`
         // / `trace_run_id` are plumbed through from `Agents::drive_session_loop`
         // and never sent to the provider (see `llm::Prompt`'s doc comment).

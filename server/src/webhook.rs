@@ -301,21 +301,14 @@ fn verify_basic_auth(secret: &str, headers: &HeaderMap) -> bool {
 }
 
 fn verify_bearer_or_token(
-    provider: Option<&str>,
+    _provider: Option<&str>,
     expected_secret: &str,
     headers: &HeaderMap,
 ) -> bool {
-    let header_name = match provider {
-        Some("honeycomb") => "x-honeycomb-webhook-token",
-        Some("concourse") | None => "authorization",
-        _ => "authorization",
-    };
+    let header_name = "authorization";
 
     let presented = match headers.get(header_name).and_then(|v| v.to_str().ok()) {
-        Some(value) => match provider {
-            Some("honeycomb") => value.to_string(),
-            _ => value.strip_prefix("Bearer ").unwrap_or(value).to_string(),
-        },
+        Some(value) => value.strip_prefix("Bearer ").unwrap_or(value).to_string(),
         None => {
             tracing::warn!(header_name, "webhook: missing verification header");
             return false;
@@ -346,18 +339,6 @@ mod tests {
         headers.insert("authorization", "Bearer whsec_abc".parse().unwrap());
         assert!(verify_webhook(
             Some("concourse"),
-            "whsec_abc",
-            &headers,
-            b""
-        ));
-    }
-
-    #[test]
-    fn honeycomb_custom_header() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-honeycomb-webhook-token", "whsec_abc".parse().unwrap());
-        assert!(verify_webhook(
-            Some("honeycomb"),
             "whsec_abc",
             &headers,
             b""

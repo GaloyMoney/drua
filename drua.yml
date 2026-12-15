@@ -117,10 +117,6 @@ toolsets:
   decide:
     enabled: true
   mcp_upstreams:
-    - name: honeycomb
-      url: https://mcp.honeycomb.io/mcp
-      category: observability
-      category_description: "Distributed traces, SLOs, and query analysis"
     - name: github
       url: https://api.githubcopilot.com/mcp/readonly
       tool_prefix: github
