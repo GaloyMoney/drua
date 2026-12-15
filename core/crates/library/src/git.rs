@@ -539,9 +539,6 @@ impl GitEngine {
                 content,
             });
         }
-        // Emit adds/modifies before deletes within a single commit so a rename
-        // updates an entity's canonical path before the old-path delete runs.
-        deltas.sort_by_key(|d| matches!(d.kind, DeltaKind::Deleted));
         Ok(deltas)
     }
 
@@ -4969,48 +4966,5 @@ mod tests {
         assert_eq!(decoded.path, delta.path);
         assert_eq!(decoded.kind, DeltaKind::Deleted);
         assert_eq!(decoded.content, delta.content);
-    }
-
-    #[test]
-    fn tree_diff_deltas_orders_adds_before_deletes_for_renames() {
-        let dir = std::env::temp_dir().join(format!(
-            "drua-library-rename-order-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let repo = git2::Repository::init_bare(&dir).unwrap();
-        let sig = git2::Signature::now("test", "test@example.com").unwrap();
-
-        let blob = repo.blob(b"id: wf-1\nname: old\n").unwrap();
-        let mut tb1 = repo.treebuilder(None).unwrap();
-        tb1.insert("a.yml", blob, 0o100644).unwrap();
-        let t1 = repo.find_tree(tb1.write().unwrap()).unwrap();
-        let c1 = repo
-            .commit(Some("refs/heads/main"), &sig, &sig, "add a", &t1, &[])
-            .unwrap();
-
-        let blob2 = repo.blob(b"id: wf-1\nname: new\n").unwrap();
-        let mut tb2 = repo.treebuilder(None).unwrap();
-        tb2.insert("z.yml", blob2, 0o100644).unwrap();
-        let t2 = repo.find_tree(tb2.write().unwrap()).unwrap();
-        let p1 = repo.find_commit(c1).unwrap();
-        let c2 = repo
-            .commit(
-                Some("refs/heads/main"),
-                &sig,
-                &sig,
-                "rename a to z",
-                &t2,
-                &[&p1],
-            )
-            .unwrap();
-
-        let deltas =
-            GitEngine::external_deltas(&repo, Some(&c1.to_string()), &c2.to_string()).unwrap();
-        assert_eq!(deltas.len(), 2);
-        assert_eq!(deltas[0].path, "z.yml");
-        assert_eq!(deltas[0].kind, DeltaKind::Added);
-        assert_eq!(deltas[1].path, "a.yml");
-        assert_eq!(deltas[1].kind, DeltaKind::Deleted);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
