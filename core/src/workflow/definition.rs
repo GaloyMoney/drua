@@ -175,8 +175,8 @@ pub enum WorkflowTrigger {
         condition: Option<String>,
     },
     Webhook {
-        /// `Some("honeycomb")` selects the `X-Honeycomb-Webhook-Token`
-        /// header; `None` falls back to `Authorization: Bearer`.
+        /// Optional provider tag (e.g. `"github_app"`, `"zenduty"`,
+        /// `"concourse"`); `None` falls back to `Authorization: Bearer`.
         provider: Option<String>,
         secret: String,
         /// Bare CEL boolean evaluated against `trigger` (only —

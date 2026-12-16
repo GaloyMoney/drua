@@ -1591,12 +1591,12 @@ mod tests {
             "result": "x",
             "sub_invocations": [
                 {"invocation_id": "aaa", "tool_name": "github_list_prs"},
-                {"invocation_id": "bbb", "tool_name": "honeycomb_query"},
+                {"invocation_id": "bbb", "tool_name": "signoz_query"},
             ],
         }));
         let hint = inv.too_large_hint("$.result", 1024, false);
         assert!(hint.contains("github_list_prs=aaa"), "got: {hint}");
-        assert!(hint.contains("honeycomb_query=bbb"), "got: {hint}");
+        assert!(hint.contains("signoz_query=bbb"), "got: {hint}");
     }
 
     #[test]

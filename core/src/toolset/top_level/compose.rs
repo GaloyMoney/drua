@@ -169,8 +169,8 @@ impl TopLevelTool for ComposeTool {
     fn description(&self) -> &str {
         "Execute JavaScript that composes multiple tool calls in a single round trip. \
          The script has access to a `tools` namespace with nested server namespaces \
-         (e.g. `tools.honeycomb.list_environments({...})`). Flat prefixed names also work \
-         (e.g. `tools.honeycomb_list_environments({...})`). \
+         (e.g. `tools.signoz.list_services({...})`). Flat prefixed names also work \
+         (e.g. `tools.signoz_list_services({...})`). \
          Use `return` for the final value. Top-level `await` and `Promise.all()` are supported. \
          **Call `compose_types` first** to fetch exact tool signatures and parameter names \
          — guessing leads to runtime errors that waste a round trip. \
@@ -181,10 +181,10 @@ impl TopLevelTool for ComposeTool {
          already had in hand. \
          Scope is plain JavaScript plus `tools`, `console`, and `setTimeout` — \
          no Node.js builtins (`require`, `module`, `process`, `fs` are unavailable).\n\n\
-         Example:\n```js\nconst envs = await tools.honeycomb.list_environments({});\n\
+         Example:\n```js\nconst services = await tools.signoz.list_services({});\n\
          const issues = await tools.github.list_issues({ repo: 'org/repo', state: 'open' });\n\
          const stale = issues.filter(i => Date.now() - Date.parse(i.updated_at) > 7*86400*1000);\n\
-         return { envs, stale_issues: stale.map(i => i.number) };\n```\n\n\
+         return { services, stale_issues: stale.map(i => i.number) };\n```\n\n\
          Load reusable space helpers with `const helper = await loadScript(\"space:tools/helper.js\");` \
          and call their exported functions with arguments. Files are async function bodies that \
          explicitly return exports. Dependencies use the same loader and caller permissions. \
@@ -924,8 +924,8 @@ fn format_tool_error(tool_name: &str, result: &CallToolResult) -> String {
 /// declare namespace tools {
 ///   function bash(args: { command: string; ... }): Promise<any>;
 ///   function read(args: { file_path: string; ... }): Promise<any>;
-///   namespace honeycomb {
-///     function list_environments(args: { ... }): Promise<{ env_id: string }>;
+///   namespace signoz {
+///     function list_services(args: { ... }): Promise<{ name: string }>;
 ///   }
 /// }
 /// ```

@@ -13,9 +13,6 @@ variable "lana_bank_cachix_auth_token" {
 variable "lana_bank_cachix_public_key" {
   default = ""
 }
-variable "honeycomb_api_key" {
-  default = ""
-}
 variable "github_pat" {
   default = ""
 }
@@ -146,7 +143,6 @@ resource "kubernetes_secret" "galoy_agents" {
     "gcs-creds"                        = file("${path.module}/gcs-creds.json")
     "concourse-username"               = var.concourse_username
     "concourse-password"               = var.concourse_password
-    "honeycomb-auth-header"            = var.honeycomb_api_key != "" ? "Bearer ${var.honeycomb_api_key}" : ""
     "github-auth-header"               = var.github_pat != "" ? "Bearer ${var.github_pat}" : ""
     "github_actions-auth-header"       = var.github_pat != "" ? "Bearer ${var.github_pat}" : ""
     "github_pull_requests-auth-header" = var.github_pat != "" ? "Bearer ${var.github_pat}" : ""
