@@ -716,14 +716,14 @@ mod tests {
     fn workflow_yaml_roundtrip_global() {
         let id = WorkflowDefinitionId::new();
         let trigger = WorkflowTrigger::Webhook {
-            provider: Some("honeycomb".to_string()),
+            provider: Some("zenduty".to_string()),
             secret: "whsec_should-not-be-serialized".to_string(),
             condition: None,
         };
         let content = render(
             id,
             "alert-response",
-            Some("Investigate Honeycomb alerts"),
+            Some("Investigate Zenduty alerts"),
             &trigger,
             &sample_sandboxes(),
         );
@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(parsed.name, "alert-response");
         assert_eq!(
             parsed.description.as_deref(),
-            Some("Investigate Honeycomb alerts")
+            Some("Investigate Zenduty alerts")
         );
         match parsed.trigger {
             WorkflowTrigger::Webhook {
@@ -746,7 +746,7 @@ mod tests {
                 ref secret,
                 ..
             } => {
-                assert_eq!(provider.as_deref(), Some("honeycomb"));
+                assert_eq!(provider.as_deref(), Some("zenduty"));
                 assert_eq!(secret, "");
             }
             _ => panic!("expected webhook trigger"),
@@ -1265,7 +1265,7 @@ steps:
         for yaml in [
             "type: manual\n",
             "type: manual\ncondition: \"trigger.x == 1\"\n",
-            "type: webhook\nprovider: honeycomb\n",
+            "type: webhook\nprovider: zenduty\n",
             "type: cron\nschedule: \"0 */6 * * * *\"\ntimezone: UTC\n",
         ] {
             assert!(
@@ -1279,7 +1279,7 @@ steps:
     fn workflow_trigger_yaml_rejects_unknown_key_in_body() {
         for yaml in [
             "type: manual\nbogus: true\n",
-            "type: webhook\nprovider: honeycomb\nbogus: true\n",
+            "type: webhook\nprovider: zenduty\nbogus: true\n",
             "type: cron\nschedule: \"0 */6 * * * *\"\nbogus: true\n",
         ] {
             assert!(

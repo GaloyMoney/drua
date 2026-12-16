@@ -217,7 +217,7 @@ impl Sandboxes {
     }
 
     /// `#[instrument]` gives the spawned task its own root span so per-step
-    /// `tracing::error!`s land in Honeycomb (tokio::spawn detaches the span).
+    /// `tracing::error!`s land in tracing (tokio::spawn detaches the span).
     #[instrument(
         name = "domain.sandbox.run_creation_lifecycle",
         skip(self),
