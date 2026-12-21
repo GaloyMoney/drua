@@ -265,6 +265,7 @@ jobs:
     - get: nightly
       trigger: true
     - get: repo
+      resource: repo-chart-values
     - get: cala-repo
     - get: lana-repo
     - get: job-repo
