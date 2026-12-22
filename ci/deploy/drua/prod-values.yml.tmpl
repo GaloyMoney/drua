@@ -195,16 +195,12 @@ galoyAgents:
   ingress:
     enabled: true
     host: dashboard.agents.galoy.io
-    ingressClassName: traefik
+    ingressClassName: traefik-internal
     annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-issuer
-      cert-manager.io/private-key-algorithm: ECDSA
-      cert-manager.io/private-key-size: "256"
-      cert-manager.io/private-key-rotation-policy: Always
+      traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
     tls:
       - hosts:
           - dashboard.agents.galoy.io
-        secretName: galoy-agents-tls
   webhooksIngress:
     enabled: true
     host: webhooks.agents.galoy.io
