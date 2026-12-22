@@ -56,6 +56,11 @@ galoyAgents:
           - name: deepseek/deepseek-v4.1-flash
             maxTokensPerResponse: 16384
             contextWindowTokens: 1048576
+          - name: deepseek/deepseek-v4.1-flash-1214
+            maxTokensPerResponse: 16384
+            contextWindowTokens: 1048576
+            routing:
+              ignore: ["Relace", "Wafer"]
           - name: openai/gpt-6-luna
             maxTokensPerResponse: 16384
             contextWindowTokens: 1050000
