@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 async-trait = "0.1"
-rquickjs = { version = "0.9", features = ["futures", "parallel", "allocator"] }
+rquickjs = { version = "0.15", features = ["futures", "parallel", "allocator"] }
 serde = { workspace = true }
 sha2 = { workspace = true }
 serde_json = { workspace = true }
