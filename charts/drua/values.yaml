@@ -344,7 +344,7 @@ galoyAgents:
     tunnelInternalSecret: ""
     annotations:
   codeAssistant:
-    indexHash: "3a73caaedb6c8a972abdc1ceddf35b3076d23256f21fd6e5ad483752b0d2e786"
+    indexHash: "7686217e20803a2c05209c62ff7daa96a591ffcb58db11af241b19a02da486c8"
     embedderHash: "569359897109da21014e728cd4d618843766f7f5a52f95c0c35e57250c117d06"
     gcsBucket: galoy-agents-models
     gcsCreds: ""
