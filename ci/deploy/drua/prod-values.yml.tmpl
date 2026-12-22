@@ -38,7 +38,7 @@ galoyAgents:
       dbPath: "/data/code-assistant/code-assistant.db"
     concourse:
       enabled: true
-      url: "https://ci.galoy.io"
+      url: "http://concourse-web.galoy-agents.svc.cluster.local:8080"
       team: "dev"
     zenduty:
       enabled: true
@@ -205,6 +205,26 @@ galoyAgents:
       - hosts:
           - dashboard.agents.galoy.io
         secretName: galoy-agents-tls
+  webhooksIngress:
+    enabled: true
+    host: webhooks.agents.galoy.io
+    ingressClassName: traefik
+    clusterIssuer: letsencrypt-issuer-dns
+    tlsSecretName: galoy-agents-webhooks-tls
+  tunnelService:
+    enabled: true
+    name: galoy-agents-drua-tunnel
+    loadBalancerClass: tailscale
+    annotations:
+      tailscale.com/hostname: galoy-agents-drua-tunnel
+      tailscale.com/tags: tag:galoy-agents-drua-tunnel
+  concourseEgress:
+    enabled: true
+    name: concourse-web
+    tailnetFqdn: galoyorg-concourse.tail23bbc.ts.net
+    port: 8080
+    annotations:
+      tailscale.com/tags: tag:galoy-agents-concourse-egress
   secrets:
     create: false
   resources:

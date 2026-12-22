@@ -17,6 +17,23 @@ galoyAgents:
     ingressClassName: ""
     annotations: {}
     tls: []
+  webhooksIngress:
+    enabled: false
+    host: ""
+    ingressClassName: traefik
+    clusterIssuer: letsencrypt-issuer-dns
+    tlsSecretName: ""
+  tunnelService:
+    enabled: false
+    name: ""
+    loadBalancerClass: tailscale
+    annotations: {}
+  concourseEgress:
+    enabled: false
+    name: concourse-web
+    tailnetFqdn: ""
+    port: 8080
+    annotations: {}
   labels: {}
   image:
     repository: us.gcr.io/galoyorg/galoy-agents

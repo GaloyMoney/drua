@@ -1,0 +1,46 @@
+{{- if .Values.galoyAgents.webhooksIngress.enabled }}
+{{- $secretName := .Values.galoyAgents.webhooksIngress.tlsSecretName | default (printf "%s-webhooks-tls" (include "galoyAgents.fullname" .)) }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ template "galoyAgents.fullname" . }}
+    chart: "{{ .Chart.Name }}-{{ .Chart.Version }}"
+    release: "{{ .Release.Name }}"
+spec:
+  secretName: {{ $secretName }}
+  dnsNames:
+  - {{ .Values.galoyAgents.webhooksIngress.host | quote }}
+  issuerRef:
+    name: {{ .Values.galoyAgents.webhooksIngress.clusterIssuer }}
+    kind: ClusterIssuer
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ template "galoyAgents.fullname" . }}-webhooks
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ template "galoyAgents.fullname" . }}
+    chart: "{{ .Chart.Name }}-{{ .Chart.Version }}"
+    release: "{{ .Release.Name }}"
+  annotations:
+    kubernetes.io/ingress.class: {{ .Values.galoyAgents.webhooksIngress.ingressClassName | quote }}
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - match: "Host(`{{ .Values.galoyAgents.webhooksIngress.host }}`) && Method(`POST`) && (PathRegexp(`^/webhooks/[^/]+$`) || PathRegexp(`^/webhooks/providers/[^/]+$`))"
+    kind: Rule
+    services:
+    - name: {{ template "galoyAgents.fullname" . }}
+      port: {{ .Values.galoyAgents.server.service.port }}
+  tls:
+    secretName: {{ $secretName }}
+{{- end }}
