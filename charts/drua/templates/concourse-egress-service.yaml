@@ -1,0 +1,23 @@
+{{- if .Values.galoyAgents.concourseEgress.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.galoyAgents.concourseEgress.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ template "galoyAgents.fullname" . }}
+    chart: "{{ .Chart.Name }}-{{ .Chart.Version }}"
+    release: "{{ .Release.Name }}"
+  annotations:
+    tailscale.com/tailnet-fqdn: {{ .Values.galoyAgents.concourseEgress.tailnetFqdn | quote }}
+    {{- with .Values.galoyAgents.concourseEgress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  type: ExternalName
+  externalName: placeholder
+  ports:
+  - port: {{ .Values.galoyAgents.concourseEgress.port }}
+    protocol: TCP
+    name: http
+{{- end }}
