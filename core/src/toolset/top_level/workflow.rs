@@ -658,7 +658,7 @@ static WORKFLOW_SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
             },
             "provider": {
                 "type": "string",
-                "description": "Webhook provider tag, e.g. 'honeycomb' (create). Omit for a generic Bearer-token webhook."
+                "description": "Webhook provider tag, e.g. 'zenduty' or 'concourse' (create). Omit for a generic Bearer-token webhook."
             },
             "manual": {
                 "type": "boolean",
@@ -1499,14 +1499,6 @@ impl WorkflowTool {
             out.push_str(&format!("  webhook_secret: {s}\n"));
         }
         out.push_str("  status:         enabled\n");
-        if matches!(
-            def.trigger,
-            WorkflowTrigger::Webhook { provider: Some(ref p), .. } if p == "honeycomb"
-        ) {
-            out.push_str(
-                "\nConfigure your Honeycomb webhook recipient with the URL and secret above.\n",
-            );
-        }
         out
     }
 }

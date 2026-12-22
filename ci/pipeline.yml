@@ -152,7 +152,6 @@ jobs:
         CONCOURSE_PASSWORD: #@ data.values.deploy_concourse_password
         LANA_BANK_CACHIX_AUTH_TOKEN: #@ data.values.deploy_lana_bank_cachix_auth_token
         LANA_BANK_CACHIX_PUBLIC_KEY: #@ data.values.deploy_lana_bank_cachix_public_key
-        HONEYCOMB_API_KEY: #@ data.values.honeycomb_api_key
         GITHUB_PAT: #@ data.values.github_pat
         ZENDUTY_API_TOKEN: #@ data.values.zenduty_api_token
         ANTHROPIC_API_KEY: #@ data.values.deploy_anthropic_api_key
@@ -210,7 +209,6 @@ jobs:
             lana_bank_cachix_enabled = ${LANA_BANK_CACHIX_ENABLED}
             lana_bank_cachix_auth_token = "${LANA_BANK_CACHIX_AUTH_TOKEN}"
             lana_bank_cachix_public_key = "${LANA_BANK_CACHIX_PUBLIC_KEY}"
-            honeycomb_api_key = "${HONEYCOMB_API_KEY}"
             github_pat = "${GITHUB_PAT}"
             zenduty_api_token = "${ZENDUTY_API_TOKEN}"
             anthropic_api_key = "${ANTHROPIC_API_KEY}"

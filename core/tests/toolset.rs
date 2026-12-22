@@ -3,23 +3,28 @@ use drua_core::toolset::*;
 
 #[tokio::test]
 async fn init_toolsets() {
-    let auth_header = match std::env::var("HONEYCOMB_AUTH_HEADER") {
-        Ok(val) => val,
-        Err(_) => {
-            eprintln!("HONEYCOMB_AUTH_HEADER not set, skipping");
+    let (url, auth_header) = match (
+        std::env::var("MCP_UPSTREAM_URL"),
+        std::env::var("MCP_UPSTREAM_AUTH_HEADER"),
+    ) {
+        (Ok(url), Ok(val)) => (url, val),
+        _ => {
+            eprintln!("MCP_UPSTREAM_URL / MCP_UPSTREAM_AUTH_HEADER not set, skipping");
             return;
         }
     };
 
     let config = ToolSetsConfig {
         mcp_upstreams: vec![McpUpstreamConfig {
-            name: "honeycomb".to_string(),
-            url: "https://mcp.honeycomb.io/mcp".to_string(),
+            name: "observability".to_string(),
+            url,
             auth_header,
             auth_header_name: "authorization".to_string(),
             auth_required: true,
             category: Some("observability".to_string()),
-            category_description: Some("Distributed traces, SLOs, and query analysis".to_string()),
+            category_description: Some(
+                "Distributed traces, metrics, and query analysis".to_string(),
+            ),
             tool_prefix: None,
             allowed_tools: None,
             log_tools: Vec::new(),

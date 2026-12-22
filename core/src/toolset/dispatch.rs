@@ -9,7 +9,7 @@ use crate::auth::AuthSubject;
 use super::traits::SearchableToolSet;
 
 /// Find the searchable toolset that owns `prefixed_name` (e.g.
-/// `honeycomb_list_environments`) and is visible to `subject`. Returns the
+/// `signoz_list_services`) and is visible to `subject`. Returns the
 /// matched set and the unprefixed tool name.
 pub(crate) fn find_searchable<'a, I>(
     sets: I,

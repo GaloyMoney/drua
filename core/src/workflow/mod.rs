@@ -1721,7 +1721,7 @@ mod tests {
     fn validate_trigger_accepts_manual_and_webhook() {
         Workflows::validate_trigger(&WorkflowTrigger::Manual { condition: None }).unwrap();
         Workflows::validate_trigger(&WorkflowTrigger::Webhook {
-            provider: Some("honeycomb".into()),
+            provider: Some("zenduty".into()),
             secret: "whsec".into(),
             condition: None,
         })

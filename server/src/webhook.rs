@@ -207,7 +207,7 @@ fn verify_webhook(
     match provider {
         Some("github_app") => verify_github_hmac(expected_secret, headers, body),
         Some("zenduty") => verify_basic_auth(expected_secret, headers),
-        other => verify_bearer_or_token(other, expected_secret, headers),
+        _ => verify_bearer_or_token(expected_secret, headers),
     }
 }
 
@@ -300,22 +300,11 @@ fn verify_basic_auth(secret: &str, headers: &HeaderMap) -> bool {
     true
 }
 
-fn verify_bearer_or_token(
-    provider: Option<&str>,
-    expected_secret: &str,
-    headers: &HeaderMap,
-) -> bool {
-    let header_name = match provider {
-        Some("honeycomb") => "x-honeycomb-webhook-token",
-        Some("concourse") | None => "authorization",
-        _ => "authorization",
-    };
+fn verify_bearer_or_token(expected_secret: &str, headers: &HeaderMap) -> bool {
+    let header_name = "authorization";
 
     let presented = match headers.get(header_name).and_then(|v| v.to_str().ok()) {
-        Some(value) => match provider {
-            Some("honeycomb") => value.to_string(),
-            _ => value.strip_prefix("Bearer ").unwrap_or(value).to_string(),
-        },
+        Some(value) => value.strip_prefix("Bearer ").unwrap_or(value).to_string(),
         None => {
             tracing::warn!(header_name, "webhook: missing verification header");
             return false;
@@ -353,18 +342,6 @@ mod tests {
     }
 
     #[test]
-    fn honeycomb_custom_header() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-honeycomb-webhook-token", "whsec_abc".parse().unwrap());
-        assert!(verify_webhook(
-            Some("honeycomb"),
-            "whsec_abc",
-            &headers,
-            b""
-        ));
-    }
-
-    #[test]
     fn bearer_mismatch_rejects() {
         let mut headers = HeaderMap::new();
         headers.insert("authorization", "Bearer wrong".parse().unwrap());
@@ -386,11 +363,9 @@ mod tests {
 
     #[test]
     fn unknown_provider_strips_bearer() {
-        assert!(verify_bearer_or_token(Some("github"), "my-secret", &{
-            let mut h = HeaderMap::new();
-            h.insert("authorization", "Bearer my-secret".parse().unwrap());
-            h
-        }));
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", "Bearer my-secret".parse().unwrap());
+        assert!(verify_webhook(Some("github"), "my-secret", &headers, b""));
     }
 
     #[test]
