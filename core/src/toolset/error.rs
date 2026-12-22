@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum ToolSetsError {
+    #[error("ToolSetsError - McpHttpClient: {0}")]
+    McpHttpClient(#[from] reqwest::Error),
     #[error("ToolSetsError - ClientInit: {0}")]
     ClientInit(#[from] Box<rmcp::service::ClientInitializeError>),
     #[error("ToolSetsError - Service: {0}")]

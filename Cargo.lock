@@ -1534,6 +1534,7 @@ dependencies = [
  "anyhow",
  "async-graphql",
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "cel",
  "chacha20poly1305",

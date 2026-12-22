@@ -140,7 +140,10 @@ async fn build_rmcp_client(
     }
     let transport_config = StreamableHttpClientTransportConfig::with_uri(upstream.url.as_str())
         .custom_headers(headers);
-    let worker = StreamableHttpClientWorker::new(reqwest::Client::new(), transport_config);
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let worker = StreamableHttpClientWorker::new(http, transport_config);
     let client = ().serve(worker).await.map_err(Box::new)?;
     Ok(client)
 }
@@ -286,6 +289,40 @@ mod tests {
     use super::*;
     use crate::primitives::{AgentId, McpCredsId, ProjectId, UserId};
     use rmcp::model::Content;
+
+    #[tokio::test]
+    async fn mcp_initialization_does_not_follow_redirects() {
+        use axum::{response::Redirect, routing::post, Router};
+        use tokio::net::TcpListener;
+
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config: McpUpstreamConfig = serde_json::from_value(serde_json::json!({
+            "name": "test",
+            "url": format!("http://{}/mcp", upstream.local_addr().unwrap()),
+            "auth_header_name": "x-api-key",
+        }))
+        .unwrap();
+        let redirect = Redirect::temporary(&format!("http://{}/mcp", target.local_addr().unwrap()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/mcp",
+            post(move |headers: http::HeaderMap| async move {
+                tx.send(headers).unwrap();
+                redirect
+            }),
+        );
+
+        tokio::select! {
+            result = build_rmcp_client(&config, "test-key") => {
+                assert!(matches!(result, Err(ToolSetsError::ClientInit(_))));
+                assert_eq!(rx.try_recv().unwrap()["x-api-key"], "test-key");
+            }
+            _ = axum::serve(upstream, app) => panic!("upstream stopped"),
+            _ = target.accept() => panic!("MCP client followed the redirect"),
+            _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("MCP initialization timed out"),
+        }
+    }
 
     fn user_subject() -> AuthSubject {
         AuthSubject::User(UserId::new())
