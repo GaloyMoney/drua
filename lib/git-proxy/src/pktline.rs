@@ -34,7 +34,7 @@ pub enum PktLineError {
     #[error("PktLineError - Io: {0}")]
     Io(#[from] std::io::Error),
     #[error("PktLineError - Decode: {0}")]
-    Decode(#[from] gix_packetline::decode::Error),
+    Decode(#[from] gix_error::Error),
     #[error("PktLineError - MalformedCommand: {0}")]
     MalformedCommand(String),
     #[error("PktLineError - NoCommands")]
@@ -46,7 +46,7 @@ pub enum PktLineError {
 /// (everything after the first NUL) are stripped.
 pub fn parse_command_list(body: &[u8]) -> Result<Vec<RefUpdate>, PktLineError> {
     let mut cursor = Cursor::new(body);
-    let mut reader = gix_packetline::StreamingPeekableIter::new(
+    let mut reader = gix_packetline::blocking_io::StreamingPeekableIter::new(
         &mut cursor,
         &[gix_packetline::PacketLineRef::Flush],
         false,
@@ -122,6 +122,14 @@ mod tests {
         assert_eq!(refs.len(), 2);
         assert_eq!(refs[0].ref_name, "refs/heads/bot/a");
         assert_eq!(refs[1].ref_name, "refs/heads/bot/b");
+    }
+
+    #[test]
+    fn rejects_invalid_packet_length_as_decode_error() {
+        assert!(matches!(
+            parse_command_list(b"zzzz"),
+            Err(PktLineError::Decode(_))
+        ));
     }
 
     #[test]
