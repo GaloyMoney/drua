@@ -75,6 +75,10 @@ rmcp = { version = "1.2", features = ["server", "client", "transport-streamable-
 # HTTP server
 axum = "0.8"
 
+# Kubernetes
+k8s-openapi = { version = "0.28", features = ["v1_33"] }
+kube = { version = "4.2.1", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs"] }
+
 # Vector store (PostgreSQL pgvector)
 pgvector = { version = "0.4", features = ["sqlx"] }
 
