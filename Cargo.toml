@@ -114,15 +114,15 @@ base64 = "0.22"
 # Cryptography
 # pkcs8+pem: load Ed25519 keys out of PEM files (connector reads its
 # private key from a PEM mount; drua parses public keys from config).
-# rand_core: enables SigningKey::generate (used in server tunnel tests).
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }
 
 # Hashing
 sha1 = "0.10"
 sha2 = "0.10"
 
 # Tokenization
-tiktoken = "3.1"
+# 5.2 introduced u64::isolate_lowest_one, which is unstable on our pinned Rust 1.95.
+tiktoken = { version = "~5.1.1", default-features = false, features = ["vocab-cl100k_base"] }
 
 # Randomization
 rand = "0.8"
@@ -156,8 +156,8 @@ globset = "0.4"
 clap = { version = "4", features = ["derive", "env"] }
 
 # TUI
-ratatui = "0.29"
-crossterm = "0.28"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+crossterm = "0.29"
 libc = "0.2"
 
 # Telegram bot
@@ -174,9 +174,9 @@ tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 # Logging / Telemetry
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
-tracing-opentelemetry = "0.32.1"
-opentelemetry = "0.31.0"
-opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.31.0", default-features = false, features = ["grpc-tonic", "trace"] }
-opentelemetry-http = "0.31.0"
-opentelemetry-semantic-conventions = { version = "0.31.0", features = ["semconv_experimental"] }
+tracing-opentelemetry = "0.33.0"
+opentelemetry = "0.32.0"
+opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.32.0", default-features = false, features = ["grpc-tonic", "trace"] }
+opentelemetry-http = "0.32.0"
+opentelemetry-semantic-conventions = { version = "0.32.0", features = ["semconv_experimental"] }
