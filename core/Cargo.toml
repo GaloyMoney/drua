@@ -49,7 +49,6 @@ sha1 = { workspace = true }
 sha2 = "0.10"
 sqlx = { workspace = true, features = ["macros"] }
 pgvector = { workspace = true }
-jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
 reqwest = { workspace = true }
 rmcp = { workspace = true }
 thiserror = "2.0"
