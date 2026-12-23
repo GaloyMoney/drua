@@ -59,10 +59,12 @@ url = { workspace = true }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+drua-tracing-utils = { workspace = true, features = ["testing"] }
 async-graphql = { version = "8.0.0-rc.4", default-features = false }
 drua-core = { path = "../core", features = ["graphql"] }
 serde_json = "1.0"
 serde_urlencoded = "0.7"
 sqlx = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
 uuid = { version = "1", features = ["v4"] }

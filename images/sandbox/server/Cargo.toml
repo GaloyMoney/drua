@@ -18,6 +18,7 @@ tracing-opentelemetry = { workspace = true }
 uuid.workspace = true
 
 [dev-dependencies]
+drua-tracing-utils = { workspace = true, features = ["testing"] }
 http = "1"
 opentelemetry_sdk = { workspace = true }
 tower = { version = "0.5", features = ["util"] }

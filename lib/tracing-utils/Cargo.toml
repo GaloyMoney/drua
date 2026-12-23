@@ -3,6 +3,9 @@ name = "drua-tracing-utils"
 version.workspace = true
 edition.workspace = true
 
+[features]
+testing = ["opentelemetry_sdk/testing"]
+
 [dependencies]
 anyhow = "1"
 opentelemetry = { workspace = true }
