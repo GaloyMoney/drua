@@ -10,7 +10,7 @@ http = "1"
 k8s-openapi = { version = "0.25", features = ["v1_33", "schemars"] }
 kube = { version = "1", default-features = false, features = ["runtime", "derive", "client", "ws", "rustls-tls", "aws-lc-rs"] }
 opentelemetry = { workspace = true }
-opentelemetry-http = "0.31"
+opentelemetry-http = { workspace = true }
 reqwest = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }

@@ -54,7 +54,7 @@ tower-sessions = "0.15"
 tracing = "0.1"
 tracing-opentelemetry = { workspace = true }
 opentelemetry = { workspace = true }
-opentelemetry-http = "0.31"
+opentelemetry-http = { workspace = true }
 url = { workspace = true }
 uuid = { version = "1", features = ["v4"] }
 
