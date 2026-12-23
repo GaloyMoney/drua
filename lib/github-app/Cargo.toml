@@ -11,4 +11,4 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
 chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
-jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["use_pem"] }

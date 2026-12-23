@@ -70,7 +70,7 @@ drua-git-proxy = { path = "lib/git-proxy" }
 drua-tunnel = { path = "core/crates/tunnel" }
 
 # MCP
-rmcp = { version = "1.2", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "macros"] }
+rmcp = { version = "3.15", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "macros"] }
 
 # HTTP server
 axum = "0.8"
@@ -81,20 +81,20 @@ pgvector = { version = "0.4", features = ["sqlx"] }
 # Vector store (SQLite + sqlite-vec)
 rusqlite = { version = "0.32", features = ["bundled"] }
 sqlite-vec = "0.1"
-zerocopy = { version = "0.7", features = ["derive"] }
+zerocopy = { version = "0.8", features = ["derive"] }
 
 # Parsing
-tree-sitter = "0.25"
-tree-sitter-rust = "0.23"
+tree-sitter = "0.26"
+tree-sitter-rust = "0.24"
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-schemars = { version = "0.8", features = ["uuid1"] }
+schemars = { version = "1.2", features = ["uuid1"] }
 
 # Config
-toml = "0.8"
-dirs = "6"
+toml = "1.1"
+dirs = "7"
 chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
 
 # Async runtime
@@ -109,29 +109,29 @@ rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", 
 uuid = { version = "1", features = ["v4"] }
 
 # Encoding
-base64 = "0.22"
+base64 = "0.23"
 
 # Cryptography
 # pkcs8+pem: load Ed25519 keys out of PEM files (connector reads its
 # private key from a PEM mount; drua parses public keys from config).
 # rand_core: enables SigningKey::generate (used in server tunnel tests).
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem", "rand_core"] }
 
 # Hashing
-sha1 = "0.10"
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 
 # Tokenization
-tiktoken = "3.1"
+tiktoken = "5.9"
 
 # Randomization
-rand = "0.8"
+rand = "0.10"
 
 # Async streams
 futures = "0.3"
 
 # WebSocket client
-tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 url = "2"
 
 # Event sourcing
@@ -143,7 +143,7 @@ job = { version = "0.13.2", features = ["es-entity"] }
 obix = "0.9.0"
 
 # Database
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "chrono", "json"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "chrono", "json"] }
 
 # Errors
 anyhow = "1"
@@ -156,8 +156,8 @@ globset = "0.4"
 clap = { version = "4", features = ["derive", "env"] }
 
 # TUI
-ratatui = "0.29"
-crossterm = "0.28"
+ratatui = "0.30"
+crossterm = "0.29"
 libc = "0.2"
 
 # Telegram bot
@@ -168,15 +168,15 @@ fastembed = { version = "5", default-features = false, features = ["ort-load-dyn
 
 # ONNX inference (classifier)
 ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "ndarray", "load-dynamic"] }
-ndarray = "0.16"
-tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
+ndarray = "0.17"
+tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
 
 # Logging / Telemetry
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
-tracing-opentelemetry = "0.32.1"
-opentelemetry = "0.31.0"
-opentelemetry_sdk = { version = "0.31.0", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.31.0", default-features = false, features = ["grpc-tonic", "trace"] }
-opentelemetry-http = "0.31.0"
-opentelemetry-semantic-conventions = { version = "0.31.0", features = ["semconv_experimental"] }
+tracing-opentelemetry = "0.33.0"
+opentelemetry = "0.32.0"
+opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["grpc-tonic", "trace"] }
+opentelemetry-http = "0.33.1"
+opentelemetry-semantic-conventions = { version = "0.33.1", features = ["semconv_experimental"] }
