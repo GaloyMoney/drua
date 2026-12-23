@@ -1,7 +1,13 @@
 #@ load("@ytt:data", "data")
 #@ load("fragments.lib.yml",
 #@   "nix_flake_image_config",
+#@   "gcp_wif_var_source",
+#@   "gcp_wif_tofu_env",
+#@   "gcs_task",
 #@ )
+
+var_sources:
+- #@ gcp_wif_var_source()
 
 groups:
 - name: galoy-agents
@@ -147,7 +153,6 @@ jobs:
       - name: deployment
       params:
         GITHUB_CLIENT_SECRET: #@ data.values.deploy_github_client_secret
-        GCS_CREDS_JSON: #@ data.values.gcs_creds_json
         CONCOURSE_USERNAME: #@ data.values.deploy_concourse_username
         CONCOURSE_PASSWORD: #@ data.values.deploy_concourse_password
         LANA_BANK_CACHIX_AUTH_TOKEN: #@ data.values.deploy_lana_bank_cachix_auth_token
@@ -215,17 +220,18 @@ jobs:
             openrouter_api_key = "${OPENROUTER_API_KEY}"
             EOF
 
-            printf '%s' "$GCS_CREDS_JSON" > deployment/tf/gcs-creds.json
             printf '%s' "$GITHUB_APP_PRIVATE_KEY" | base64 -d > deployment/tf/github-app-private-key.pem
             printf '%s' "$TUNNEL_DEPLOYMENTS_PUBLIC_KEYS" > deployment/tf/tunnel-deployments-public-keys.json
             set -x
             echo "Deployment files prepared"
   - put: tf-galoy-agents-prod
     tags: [galoy-agents]
+    no_get: true
     params:
       env_name: prod
       vars_files: [deployment/tf/terraform.tfvars]
       terraform_source: deployment/tf
+      env: #@ gcp_wif_tofu_env(data.values.deploy_gcp_service_account)
 
 - name: train-classifier
   serial: true
@@ -252,9 +258,7 @@ jobs:
           - |
             cd repo
             nix run ./ci#train-classifier -- "$(pwd)/../model"
-  - put: code-assistant-model
-    params:
-      file: model/*.tar.gz
+  - #@ gcs_task("upload-model", [{"name": "repo"}, {"name": "model"}], [], ["upload", "model", "model"])
 
 - name: build-code-assistant-index
   serial: true
@@ -268,9 +272,10 @@ jobs:
     - get: lana-repo
     - get: job-repo
     - get: obix-repo
-    - get: code-assistant-model
+    - get: repo-labels
       trigger: true
       passed: [train-classifier]
+  - #@ gcs_task("fetch-model", [{"name": "repo"}], [{"name": "code-assistant-model"}], ["fetch-latest", "model", "code-assistant-model"])
   - task: build-index
     config:
       platform: linux
@@ -302,12 +307,8 @@ jobs:
 
             cd repo
             nix run ./ci#build-code-assistant-index -- /tmp/repos "$(pwd)/../index" "$(pwd)/../embedder" "$(pwd)/../code-assistant-model"
-  - put: code-assistant-index
-    params:
-      file: index/*.tar.gz
-  - put: code-assistant-embedder
-    params:
-      file: embedder/*.tar.gz
+  - #@ gcs_task("upload-index", [{"name": "repo"}, {"name": "index"}], [], ["upload", "index", "index"])
+  - #@ gcs_task("upload-embedder", [{"name": "repo"}, {"name": "embedder"}], [], ["upload", "embedder", "embedder"])
   - task: commit-index-hash
     config:
       platform: linux
@@ -465,18 +466,14 @@ jobs:
       skip_download: true
 
 resource_types:
-- name: terraform
+#! Ships /bin/concourse-oidc-credential, which gcp_wif_tofu_env relies on.
+- name: tofu
   type: registry-image
   source:
-    repository: #@ data.values.gar_registry + "/terraform-resource"
+    repository: #@ data.values.gar_registry + "/tofu-resource"
     tag: latest
     username: #@ data.values.gar_registry_user
     password: #@ data.values.gar_registry_password
-
-- name: gcs-resource
-  type: registry-image
-  source:
-    repository: frodenas/gcs-resource
 
 #! Built by `build-concourse-drua-resource-image` in this same pipeline.
 #! Bootstrap order: the image must be published once before any pipeline
@@ -627,37 +624,15 @@ resources:
     password: #@ data.values.gar_registry_password
     repository: #@ data.values.gar_registry + "/concourse-drua-resource"
 
+#! Checks run outside a job, so they get no WIF identity.
 - name: tf-galoy-agents-prod
-  type: terraform
+  type: tofu
+  check_every: never
   source:
     backend_type: gcs
     backend_config:
       bucket: #@ data.values.deploy_tf_state_bucket
       prefix: galoy-agents/prod
-      credentials: #@ data.values.deploy_gcp_creds_json
-    env:
-      GOOGLE_CREDENTIALS: #@ data.values.deploy_gcp_creds_json
-
-- name: code-assistant-index
-  type: gcs-resource
-  source:
-    bucket: #@ data.values.code_assistant_gcs_bucket
-    json_key: #@ data.values.gcs_creds_json
-    regexp: index/(.*).tar.gz
-
-- name: code-assistant-model
-  type: gcs-resource
-  source:
-    bucket: #@ data.values.code_assistant_gcs_bucket
-    json_key: #@ data.values.gcs_creds_json
-    regexp: model/(.*).tar.gz
-
-- name: code-assistant-embedder
-  type: gcs-resource
-  source:
-    bucket: #@ data.values.code_assistant_gcs_bucket
-    json_key: #@ data.values.gcs_creds_json
-    regexp: embedder/(.*).tar.gz
 
 - name: nightly
   type: time

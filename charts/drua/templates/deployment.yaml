@@ -73,12 +73,9 @@ spec:
           - "-c"
           - |
             set -e
-            if [ -n "$GCS_CREDS" ]; then
-              printf '%s' "$GCS_CREDS" > /tmp/gcs-key.json
-              gcloud auth activate-service-account --key-file=/tmp/gcs-key.json
-            fi
+            # GKE Workload Identity; granted in galoy-deployments gcp/galoy-agents/platform/bucket.tf
             echo "Downloading index {{ .Values.galoyAgents.codeAssistant.indexHash }}..."
-            gsutil cp \
+            gcloud storage cp \
               "gs://{{ .Values.galoyAgents.codeAssistant.gcsBucket }}/index/{{ .Values.galoyAgents.codeAssistant.indexHash }}.tar.gz" \
               /tmp/code-assistant-index.tar.gz
             mkdir -p /data
@@ -89,19 +86,12 @@ spec:
             fi
             {{- if .Values.galoyAgents.codeAssistant.embedderHash }}
             echo "Downloading embedder {{ .Values.galoyAgents.codeAssistant.embedderHash }}..."
-            gsutil cp \
+            gcloud storage cp \
               "gs://{{ .Values.galoyAgents.codeAssistant.gcsBucket }}/embedder/{{ .Values.galoyAgents.codeAssistant.embedderHash }}.tar.gz" \
               /tmp/embedder.tar.gz
             tar -xzf /tmp/embedder.tar.gz -C /data
             {{- end }}
             echo "Code assistant data loaded"
-        env:
-        - name: GCS_CREDS
-          valueFrom:
-            secretKeyRef:
-              name: {{ template "galoyAgents.fullname" . }}
-              key: "gcs-creds"
-              optional: true
         volumeMounts:
         - name: code-assistant-data
           mountPath: /data
