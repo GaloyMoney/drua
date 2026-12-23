@@ -13,7 +13,6 @@ opentelemetry = { workspace = true }
 opentelemetry-http = { workspace = true }
 reqwest = { workspace = true }
 schemars = { workspace = true }
-schemars1 = { package = "schemars", version = "1" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

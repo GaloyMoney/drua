@@ -12,6 +12,7 @@ use crate::note::NOTE_DOC_TYPE;
 use crate::skill::SKILL_DOC_TYPE;
 
 use super::super::error::ToolSetsError;
+use super::super::schema_for;
 use super::super::top_level::SpacesTool;
 use super::super::traits::{SearchableToolSet, ToolSetEntry};
 
@@ -103,24 +104,6 @@ fn parse_params<T: serde::de::DeserializeOwned>(
 ) -> Result<T, ToolSetsError> {
     let value = serde_json::Value::Object(arguments.unwrap_or_default());
     serde_json::from_value(value).map_err(|e| ToolSetsError::InvalidArgument(e.to_string()))
-}
-
-fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        obj.insert(
-            "additionalProperties".into(),
-            serde_json::Value::Bool(false),
-        );
-    }
-    value
 }
 
 /// Workflows are git-synced to the library repo but excluded from search

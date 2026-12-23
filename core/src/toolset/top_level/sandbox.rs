@@ -20,7 +20,7 @@ use crate::sandbox::{Sandbox, Sandboxes};
 
 use super::super::error::ToolSetsError;
 use super::super::traits::TopLevelTool;
-use super::parse_params;
+use super::{parse_params, schema_for};
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -96,24 +96,7 @@ impl ProjectSandbox {
     }
 }
 
-static SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<ProjectSandboxParams>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        // `definitions` retained for $ref resolution by the compose TS generator.
-        obj.insert(
-            "additionalProperties".into(),
-            serde_json::Value::Bool(false),
-        );
-    }
-    value
-});
+static SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(schema_for::<ProjectSandboxParams>);
 
 #[async_trait::async_trait]
 impl TopLevelTool for ProjectSandbox {

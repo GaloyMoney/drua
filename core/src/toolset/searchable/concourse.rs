@@ -7,32 +7,13 @@ use serde::Deserialize;
 
 use crate::auth::AuthSubject;
 
-use super::super::{SearchableToolSet, ToolSetEntry, ToolSetsError};
+use super::super::{schema_for, SearchableToolSet, ToolSetEntry, ToolSetsError};
 
 fn parse_params<T: serde::de::DeserializeOwned>(
     arguments: Option<JsonObject>,
 ) -> Result<T, ToolSetsError> {
     let value = serde_json::Value::Object(arguments.unwrap_or_default());
     serde_json::from_value(value).map_err(|e| ToolSetsError::InvalidArgument(e.to_string()))
-}
-
-fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        // `definitions` retained — compose TS generator resolves `$ref`s for recursive types.
-        obj.insert(
-            "additionalProperties".into(),
-            serde_json::Value::Bool(false),
-        );
-    }
-    value
 }
 
 fn deserialize_liberal_i64<'de, D: serde::Deserializer<'de>>(

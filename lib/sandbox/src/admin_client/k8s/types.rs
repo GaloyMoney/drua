@@ -1,14 +1,13 @@
 use k8s_openapi::api::core::v1::PodTemplateSpec;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use kube::CustomResource;
-use schemars1::JsonSchema;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Sandbox CRD (agents.x-k8s.io/v1alpha1): a single, stateful, isolated pod
 /// with a stable identity.
 #[derive(CustomResource, Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[kube(
-    crates(schemars = "::schemars1"),
     group = "agents.x-k8s.io",
     version = "v1alpha1",
     kind = "Sandbox",
@@ -16,7 +15,6 @@ use serde::{Deserialize, Serialize};
     status = "SandboxStatus",
     namespaced
 )]
-#[schemars(crate = "schemars1")]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxSpec {
     pub pod_template: PodTemplateSpec,
@@ -45,7 +43,6 @@ fn default_replicas() -> i32 {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
-#[schemars(crate = "schemars1")]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxLifecycle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,7 +54,6 @@ pub struct SandboxLifecycle {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
-#[schemars(crate = "schemars1")]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxStatus {
     #[serde(default)]
@@ -83,14 +79,12 @@ pub struct SandboxStatus {
 /// SandboxTemplate CRD (extensions.agents.x-k8s.io/v1alpha1).
 #[derive(CustomResource, Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[kube(
-    crates(schemars = "::schemars1"),
     group = "extensions.agents.x-k8s.io",
     version = "v1alpha1",
     kind = "SandboxTemplate",
     plural = "sandboxtemplates",
     namespaced
 )]
-#[schemars(crate = "schemars1")]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxTemplateSpec {
     pub pod_template: PodTemplateSpec,

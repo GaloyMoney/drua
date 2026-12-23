@@ -44,7 +44,7 @@ pub enum AgentEvent {
         /// `None` for user-owned agents and project leads. The
         /// `submit_output` tool reads this from the agent at call time
         /// to validate the model's args. Boxed to keep the enum
-        /// variant size bounded — `RootSchema` is ~300 bytes.
+        /// variant size bounded.
         #[serde(default)]
         output_schema: Option<Box<OutputSchema>>,
         #[serde(default)]

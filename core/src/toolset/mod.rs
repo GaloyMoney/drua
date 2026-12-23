@@ -30,32 +30,36 @@ use rmcp::model::{CallToolResult, JsonObject};
 use crate::audit::Audit;
 use crate::auth::AuthSubject;
 
-/// schemars 0.8 emits boolean `true` for `serde_json::Value` fields, which
-/// strict JSON-Schema validators (notably Claude Code's MCP client) reject
-/// inside `properties`. Use via `#[schemars(schema_with = "...")]` on a field
-/// whose runtime type is `serde_json::Value` and whose contents are arbitrary
-/// — emits the equivalent empty-object schema `{}`.
-pub(crate) fn any_json_schema(_: &mut schemars::gen::SchemaGenerator) -> schemars::schema::Schema {
-    schemars::schema::Schema::Object(Default::default())
+/// Use Draft 7 for tool clients and keep definitions so Compose can resolve
+/// recursive references even when other subschemas are inlined.
+fn inline_schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
+    let settings = schemars::generate::SchemaSettings::draft07().with(|s| {
+        s.inline_subschemas = true;
+        s.meta_schema = None;
+    });
+    let mut schema = settings.into_generator().into_root_schema_for::<T>();
+    schema.remove("title");
+    schema.to_value()
 }
 
-/// Companion to [`any_json_schema`] for `Vec<serde_json::Value>` fields —
-/// emits `{ "type": "array", "items": {} }` so the items schema is an
-/// object, not the boolean shorthand schemars defaults to.
-pub(crate) fn array_of_any_schema(
-    _: &mut schemars::gen::SchemaGenerator,
-) -> schemars::schema::Schema {
-    use schemars::schema::{ArrayValidation, InstanceType, Schema, SchemaObject, SingleOrVec};
-    Schema::Object(SchemaObject {
-        instance_type: Some(InstanceType::Array.into()),
-        array: Some(Box::new(ArrayValidation {
-            items: Some(SingleOrVec::Single(Box::new(Schema::Object(
-                Default::default(),
-            )))),
-            ..Default::default()
-        })),
-        ..Default::default()
-    })
+/// Only close the top-level tool object. Nested workflow items keep their
+/// own additionalProperties policy.
+fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
+    let mut schema = inline_schema_for::<T>();
+    if let Some(obj) = schema.as_object_mut() {
+        obj.insert("additionalProperties".into(), false.into());
+    }
+    schema
+}
+
+/// Strict MCP clients expect an object for arbitrary JSON, including
+/// array items, even though the boolean schema true is equivalent.
+pub(crate) fn any_json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({})
+}
+
+pub(crate) fn array_of_any_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "array", "items": {} })
 }
 
 // OpenAI strict-mode invariants: every key in `properties` must appear
@@ -965,6 +969,31 @@ impl ToolSets {
 mod tests {
     use super::*;
     use rmcp::model::CallToolResult;
+
+    #[test]
+    fn tool_schemas_keep_recursive_references_resolvable() {
+        #[derive(serde::Serialize, schemars::JsonSchema)]
+        struct Tree {
+            root: Node,
+        }
+
+        #[derive(serde::Serialize, schemars::JsonSchema)]
+        struct Node {
+            children: Vec<Node>,
+        }
+
+        let schema = schema_for::<Tree>();
+        assert_eq!(schema["additionalProperties"], false);
+        assert!(schema.get("$schema").is_none());
+        assert!(schema.get("title").is_none());
+        let reference = schema["properties"]["root"]["properties"]["children"]["items"]["$ref"]
+            .as_str()
+            .expect("recursive node reference");
+        let path = reference
+            .strip_prefix("#/definitions/")
+            .expect("Draft 7 reference");
+        assert_eq!(schema["definitions"][path]["type"], "object");
+    }
 
     struct StubToolSet {
         name: String,

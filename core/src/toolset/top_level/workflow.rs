@@ -16,6 +16,7 @@ use crate::workflow::{
 };
 
 use super::super::error::ToolSetsError;
+use super::super::inline_schema_for;
 use super::super::traits::TopLevelTool;
 use super::{parse_params, schema_for};
 
@@ -593,32 +594,11 @@ impl WorkflowTool {
 static WORKFLOW_OUTPUT_SCHEMA: LazyLock<serde_json::Value> =
     LazyLock::new(schema_for::<WorkflowOutput>);
 
-/// Schema for an array `items:` slot — derives from the rust type so
-/// the schema and the deserializer can never disagree (the bug from
-/// the third smoke test was a hand-written `kind` vs `#[serde(tag =
-/// "type")]` drift). Strips schemars' root-level `title` /
-/// `additionalProperties` since both apply at the surrounding-object
-/// level, not inside an item entry.
-fn item_schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        obj.remove("$schema");
-    }
-    value
-}
-
-/// `item_schema_for::<SpaceWritesDecl>()` plus a hand-written
+/// `inline_schema_for::<SpaceWritesDecl>()` plus a hand-written
 /// `description`, since (unlike `steps`/`sandboxes`) this is a
 /// single-object field, not an array `items:` slot.
 fn space_writes_schema() -> serde_json::Value {
-    let mut schema = item_schema_for::<SpaceWritesDecl>();
+    let mut schema = inline_schema_for::<SpaceWritesDecl>();
     if let Some(obj) = schema.as_object_mut() {
         obj.insert(
             "description".to_string(),
@@ -675,7 +655,7 @@ static WORKFLOW_SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
             "steps": {
                 "type": "array",
                 "description": "Multi-step form (create). Takes precedence over the single-step shorthand. Each entry needs `name` and `skill`; optional `sandbox`, `sandbox_mode`, `timeout_seconds`.",
-                "items": item_schema_for::<WorkflowStepParam>(),
+                "items": inline_schema_for::<WorkflowStepParam>(),
             },
             "sandbox": {
                 "type": "string",
@@ -684,7 +664,7 @@ static WORKFLOW_SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
             "sandboxes": {
                 "type": "array",
                 "description": "Sandboxes declared by this workflow. Each entry is a tagged variant: `{type:\"scratch\",name}`, `{type:\"repo\",name,config:{repo_url,branch?,cpu?,memory?,disk_size?}}`, or `{type:\"preexisting\",name}` to attach a sandbox the user already created.",
-                "items": item_schema_for::<WorkflowSandboxParam>(),
+                "items": inline_schema_for::<WorkflowSandboxParam>(),
             },
             "timeout_seconds": {
                 "type": "integer",
@@ -727,10 +707,10 @@ static WORKFLOW_SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
                 "description": "Workflow-wide model chain override. Per-step `model_chain` (in `steps[]`) wins. On update, omitting leaves untouched; pair with `clear_model_chain: true` to clear.",
                 "type": "object",
                 "properties": {
-                    "primary": item_schema_for::<llm::ModelSpec>(),
+                    "primary": inline_schema_for::<llm::ModelSpec>(),
                     "fallbacks": {
                         "type": "array",
-                        "items": item_schema_for::<llm::ModelSpec>(),
+                        "items": inline_schema_for::<llm::ModelSpec>(),
                     }
                 },
                 "required": ["primary"]
