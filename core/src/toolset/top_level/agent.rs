@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use serde::Deserialize;
 
 use crate::agent::{Agent, AgentRole, Agents};
@@ -134,9 +134,9 @@ impl TopLevelTool for ProjectAgent {
                     .create_agent(subject, project_id, &name, None, None)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agent(
-                    &agent,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agent(&agent),
+                )]))
             }
 
             ProjectAgentCommand::List => {
@@ -145,9 +145,9 @@ impl TopLevelTool for ProjectAgent {
                     .list_for_project(subject, project_id)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agents(
-                    &agents,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agents(&agents),
+                )]))
             }
 
             ProjectAgentCommand::AttachSandbox => {
@@ -168,9 +168,9 @@ impl TopLevelTool for ProjectAgent {
                     .attach_sandbox(subject, agent_id, sandbox_id, mode)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agent(
-                    &agent,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agent(&agent),
+                )]))
             }
 
             ProjectAgentCommand::DetachSandbox => {
@@ -190,9 +190,9 @@ impl TopLevelTool for ProjectAgent {
                     .detach_sandbox(subject, agent_id, sandbox_id)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agent(
-                    &agent,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agent(&agent),
+                )]))
             }
 
             ProjectAgentCommand::Delete => {
@@ -204,7 +204,7 @@ impl TopLevelTool for ProjectAgent {
                     .delete(subject, agent_id)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Agent deleted (id {agent_id})."
                 ))]))
             }

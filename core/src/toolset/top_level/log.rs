@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use serde::Deserialize;
 
 use super::super::error::ToolSetsError;
@@ -204,7 +204,8 @@ impl TopLevelTool for ProjectLog {
         };
         let structured = serde_json::to_value(&out).expect("AuditLogOutput serialization");
 
-        let mut result = CallToolResult::success(vec![Content::text(format_entries(&entries))]);
+        let mut result =
+            CallToolResult::success(vec![ContentBlock::text(format_entries(&entries))]);
         result.structured_content = Some(structured);
         Ok(result)
     }

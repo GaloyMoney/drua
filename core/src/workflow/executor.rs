@@ -64,8 +64,8 @@ pub(super) fn collect_step_outputs(results: &[StepResult]) -> HashMap<String, se
 }
 
 fn first_text_content(result: &rmcp::model::CallToolResult) -> Option<String> {
-    result.content.iter().find_map(|c| match &c.raw {
-        rmcp::model::RawContent::Text(t) => Some(t.text.clone()),
+    result.content.iter().find_map(|c| match c {
+        rmcp::model::ContentBlock::Text(t) => Some(t.text.clone()),
         _ => None,
     })
 }

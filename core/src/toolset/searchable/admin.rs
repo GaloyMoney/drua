@@ -8,7 +8,7 @@
 use drua_tool_caching::ToolOutputShape;
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::instance_client::ExecuteRequest;
 use serde::Deserialize;
 
@@ -1087,9 +1087,9 @@ impl AdminToolSet {
                     .create_agent(subject, project_id, &name, None, None)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agent(
-                    &agent,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agent(&agent),
+                )]))
             }
 
             AgentCommand::List => {
@@ -1101,9 +1101,9 @@ impl AdminToolSet {
                     .list_for_project(subject, project_id)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agents(
-                    &agents,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agents(&agents),
+                )]))
             }
 
             AgentCommand::AttachSandbox => {
@@ -1123,9 +1123,9 @@ impl AdminToolSet {
                     .attach_sandbox(subject, agent_id, sandbox_id, mode)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agent(
-                    &agent,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agent(&agent),
+                )]))
             }
 
             AgentCommand::DetachSandbox => {
@@ -1144,9 +1144,9 @@ impl AdminToolSet {
                     .detach_sandbox(subject, agent_id, sandbox_id)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_agent(
-                    &agent,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_agent(&agent),
+                )]))
             }
 
             AgentCommand::Delete => {
@@ -1157,7 +1157,7 @@ impl AdminToolSet {
                     .delete(subject, agent_id)
                     .await
                     .map_err(|e| ToolSetsError::Agent(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Agent deleted (id {agent_id})."
                 ))]))
             }
@@ -1181,7 +1181,7 @@ impl AdminToolSet {
                     .map(|m| m.model.clone())
                     .collect::<Vec<_>>()
                     .join(" -> ");
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Agent {} session chain = {}",
                     agent_id, chain_str
                 ))]))
@@ -1233,7 +1233,7 @@ impl AdminToolSet {
                     .sandboxes
                     .create(subject, project_id, name, specs, sandbox_mode)
                     .await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_sandbox(&sandbox),
                 )]))
             }
@@ -1243,7 +1243,7 @@ impl AdminToolSet {
                     ToolSetsError::MissingArgument("project_id is required for list".to_string())
                 })?;
                 let sandboxes = self.sandboxes.list_for_project(subject, project_id).await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_sandboxes(&sandboxes),
                 )]))
             }
@@ -1253,7 +1253,7 @@ impl AdminToolSet {
                     ToolSetsError::MissingArgument("sandbox_id is required for get".to_string())
                 })?;
                 let sandbox = self.sandboxes.find_by_id(subject, sandbox_id).await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_sandbox(&sandbox),
                 )]))
             }
@@ -1277,7 +1277,7 @@ impl AdminToolSet {
         let params: LogParams = parse_params(arguments)?;
         let query = params.into_query();
         let entries = self.audit.find(&query).await?;
-        Ok(CallToolResult::success(vec![Content::text(
+        Ok(CallToolResult::success(vec![ContentBlock::text(
             format_audit_entries(&entries),
         )]))
     }
@@ -1300,14 +1300,14 @@ impl AdminToolSet {
                     .filter(|s| !s.is_empty())
                     .map(String::from);
                 let project = self.projects.create(subject, &name, description).await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_project_created(&project),
                 )]))
             }
 
             ProjectCommand::List => {
                 let all = self.projects.list_all(subject).await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_projects(&all),
                 )]))
             }
@@ -1329,17 +1329,17 @@ impl AdminToolSet {
                 let description = params.description.filter(|s| !s.is_empty());
                 Audit::record_action("spaces.create");
                 let space = self.spaces.create(subject, slug, description).await?;
-                Ok(CallToolResult::success(vec![Content::text(format_space(
-                    &space, true,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_space(&space, true),
+                )]))
             }
 
             SpacesCommand::List => {
                 Audit::record_action("spaces.list");
                 let all = self.spaces.list_all(subject).await?;
-                Ok(CallToolResult::success(vec![Content::text(format_spaces(
-                    &all,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_spaces(&all),
+                )]))
             }
 
             SpacesCommand::Get => {
@@ -1354,9 +1354,9 @@ impl AdminToolSet {
                     self.spaces.find_by_slug(&slug).await?.ok_or_else(|| {
                         ToolSetsError::Library(SpaceError::NotFound { slug }.into())
                     })?;
-                Ok(CallToolResult::success(vec![Content::text(format_space(
-                    &space, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_space(&space, false),
+                )]))
             }
 
             SpacesCommand::Mount => {
@@ -1371,7 +1371,7 @@ impl AdminToolSet {
                     .projects
                     .mount_space(subject, project_id, &slug)
                     .await?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Space mounted onto project {project_id}.\n  slug: {}\n  id: {}",
                     space.slug, space.id,
                 ))]))
@@ -1392,7 +1392,7 @@ impl AdminToolSet {
                 self.projects
                     .unmount_space(subject, project_id, space.id)
                     .await?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Space unmounted from project {project_id}.\n  slug: {}\n  id: {}",
                     space.slug, space.id,
                 ))]))
@@ -1455,7 +1455,7 @@ impl AdminToolSet {
                         limit,
                     )
                     .await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_space_search(&space, &hits),
                 )]))
             }
@@ -1472,18 +1472,18 @@ impl AdminToolSet {
                 } else {
                     format!("Draft {} \"{}\" started.", cs.id, cs.title)
                 };
-                Ok(CallToolResult::success(vec![Content::text(text)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
             }
 
             SpacesCommand::DraftStatus => {
                 Audit::record_action("spaces.draft_status");
                 match self.changesets.open_draft_for(subject).await? {
-                    None => Ok(CallToolResult::success(vec![Content::text(
+                    None => Ok(CallToolResult::success(vec![ContentBlock::text(
                         "No open draft.".to_string(),
                     )])),
                     Some(draft) => {
                         let view = self.changesets.status(subject, draft.id).await?;
-                        Ok(CallToolResult::success(vec![Content::text(
+                        Ok(CallToolResult::success(vec![ContentBlock::text(
                             format_draft_status(&draft, &view),
                         )]))
                     }
@@ -1496,7 +1496,7 @@ impl AdminToolSet {
                     .changesets
                     .list(subject, params.status, params.project_id)
                     .await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_changesets(&list),
                 )]))
             }
@@ -1509,7 +1509,7 @@ impl AdminToolSet {
                     .apply(subject, id, params.title, params.body)
                     .await?;
                 let text = format!("Changeset {} landed as {merge_oid}.", cs.id);
-                Ok(CallToolResult::success(vec![Content::text(text)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
             }
 
             SpacesCommand::OpenPr => {
@@ -1527,14 +1527,14 @@ impl AdminToolSet {
                     cs.id,
                     cs.pr_url.as_deref().unwrap_or("(unknown)"),
                 );
-                Ok(CallToolResult::success(vec![Content::text(text)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
             }
 
             SpacesCommand::DiscardDraft => {
                 Audit::record_action("spaces.discard_draft");
                 let id = self.resolve_draft_id(subject, params.id).await?;
                 let cs = self.changesets.discard(subject, id, params.reason).await?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Changeset {} discarded.",
                     cs.id
                 ))]))
@@ -1544,7 +1544,7 @@ impl AdminToolSet {
                 Audit::record_action("spaces.rebase_draft");
                 let id = self.resolve_draft_id(subject, params.id).await?;
                 let cs = self.changesets.rebase(subject, id).await?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Changeset {} rebased.\n  base: {}\n  head: {}",
                     cs.id, cs.base_oid, cs.head_oid,
                 ))]))
@@ -1630,7 +1630,7 @@ impl AdminToolSet {
                     )
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_workflow(&definition, true),
                 )]))
             }
@@ -1645,7 +1645,7 @@ impl AdminToolSet {
                     .list_for_project(subject, project_id)
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_workflows(&definitions),
                 )]))
             }
@@ -1660,7 +1660,7 @@ impl AdminToolSet {
                     .find_by_id(subject, definition_id)
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_workflow(&definition, false),
                 )]))
             }
@@ -1737,7 +1737,7 @@ impl AdminToolSet {
                     )
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_workflow(&definition, false),
                 )]))
             }
@@ -1753,7 +1753,7 @@ impl AdminToolSet {
                     .delete(subject, definition_id)
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Workflow deleted (id {definition_id})."
                 ))]))
             }
@@ -1777,7 +1777,7 @@ impl AdminToolSet {
                     Some(run) => format_run(&run),
                     None => "Trigger condition evaluated to false; no run created.".to_string(),
                 };
-                Ok(CallToolResult::success(vec![Content::text(body)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(body)]))
             }
 
             WorkflowCommand::Run => {
@@ -1790,9 +1790,9 @@ impl AdminToolSet {
                     .find_run_by_id(subject, run_id)
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_run(
-                    &run,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_run(&run),
+                )]))
             }
 
             WorkflowCommand::Cancel => {
@@ -1806,7 +1806,7 @@ impl AdminToolSet {
                     .cancel_run(subject, run_id, reason)
                     .await
                     .map_err(|e| ToolSetsError::Workflow(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Run {} state: {}.\n{}",
                     run.id,
                     run_state(run.state),
@@ -1844,9 +1844,9 @@ impl AdminToolSet {
                     .create(subject, project_id, &project.name, name, description, body)
                     .await
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_skill(
-                    &skill, true,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_skill(&skill, true),
+                )]))
             }
 
             SkillCommand::List => {
@@ -1860,7 +1860,7 @@ impl AdminToolSet {
                     .list_for_scope(subject, project_id)
                     .await
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_scoped_skills(&scoped),
                 )]))
             }
@@ -1878,9 +1878,9 @@ impl AdminToolSet {
                     .find_by_id(subject, skill_id, project_id)
                     .await
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_skill(
-                    &skill, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_skill(&skill, false),
+                )]))
             }
 
             SkillCommand::Update => {
@@ -1903,9 +1903,9 @@ impl AdminToolSet {
                     )
                     .await
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_skill(
-                    &skill, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_skill(&skill, false),
+                )]))
             }
 
             SkillCommand::Delete => {
@@ -1920,7 +1920,7 @@ impl AdminToolSet {
                     .delete(subject, skill_id, project_id)
                     .await
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Skill deleted (id {skill_id})."
                 ))]))
             }
@@ -1939,8 +1939,8 @@ impl AdminToolSet {
                     .await
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
                 match rendered {
-                    Some(body) => Ok(CallToolResult::success(vec![Content::text(body)])),
-                    None => Ok(CallToolResult::error(vec![Content::text(format!(
+                    Some(body) => Ok(CallToolResult::success(vec![ContentBlock::text(body)])),
+                    None => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                         "Unknown skill: {name}"
                     ))])),
                 }
@@ -1980,9 +1980,9 @@ impl AdminToolSet {
                     )
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_note(
-                    &note, true,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_note(&note, true),
+                )]))
             }
 
             NoteCommand::List => {
@@ -1996,9 +1996,9 @@ impl AdminToolSet {
                     .list(subject, project_id, limit)
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_notes(
-                    &notes,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_notes(&notes),
+                )]))
             }
 
             NoteCommand::Get => {
@@ -2014,9 +2014,9 @@ impl AdminToolSet {
                     .find_by_id(subject, project_id, note_id)
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_note(
-                    &note, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_note(&note, false),
+                )]))
             }
 
             NoteCommand::Update => {
@@ -2038,9 +2038,9 @@ impl AdminToolSet {
                     .update(subject, project_id, note_id, title, content, params.tags)
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_note(
-                    &note, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_note(&note, false),
+                )]))
             }
 
             NoteCommand::Pin => {
@@ -2056,9 +2056,9 @@ impl AdminToolSet {
                     .pin(subject, project_id, note_id)
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_note(
-                    &note, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_note(&note, false),
+                )]))
             }
 
             NoteCommand::Unpin => {
@@ -2074,9 +2074,9 @@ impl AdminToolSet {
                     .unpin(subject, project_id, note_id)
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format_note(
-                    &note, false,
-                ))]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(
+                    format_note(&note, false),
+                )]))
             }
 
             NoteCommand::Delete => {
@@ -2091,7 +2091,7 @@ impl AdminToolSet {
                     .delete(subject, project_id, note_id)
                     .await
                     .map_err(|e| ToolSetsError::Note(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Note deleted (id {note_id})."
                 ))]))
             }
@@ -2150,14 +2150,14 @@ async fn execute_inspect(
                     .collect::<Vec<_>>()
                     .join("\n");
             }
-            let content = vec![Content::text(output)];
+            let content = vec![ContentBlock::text(output)];
             if resp.is_error {
                 Ok(CallToolResult::error(content))
             } else {
                 Ok(CallToolResult::success(content))
             }
         }
-        Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+        Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
             "sandbox /execute call failed: {e}"
         ))])),
     }

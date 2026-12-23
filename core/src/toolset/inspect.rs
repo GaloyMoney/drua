@@ -9,7 +9,7 @@
 //! - `dispatch_view` / `dispatch_edit` / `require_space_op`: space
 //!   helpers that funnel through `SpaceFs`.
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use serde::Deserialize;
 
 use drua_library::SpaceError;
@@ -164,7 +164,7 @@ pub(crate) async fn dispatch_view(
         }
     };
 
-    Ok(CallToolResult::success(vec![Content::text(format!(
+    Ok(CallToolResult::success(vec![ContentBlock::text(format!(
         "{stamp}\n{text}"
     ))]))
 }
@@ -253,7 +253,7 @@ pub(crate) async fn dispatch_edit(
         }
     };
 
-    Ok(CallToolResult::success(vec![Content::text(format!(
+    Ok(CallToolResult::success(vec![ContentBlock::text(format!(
         "{stamp}\n{text}"
     ))]))
 }

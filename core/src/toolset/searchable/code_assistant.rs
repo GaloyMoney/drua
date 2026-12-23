@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 
 use crate::auth::AuthSubject;
 use crate::code_assistant::{CodeAssistant, SearchCodeParams};
@@ -103,7 +103,7 @@ impl SearchableToolSet for CodeAssistantToolSet {
                     .search(params)
                     .await
                     .map_err(|e| ToolSetsError::CodeAssistant(e.to_string()))?;
-                Ok(CallToolResult::success(vec![Content::text(text)]))
+                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
             }
             _ => Err(ToolSetsError::ToolNotFound(tool_name.to_string())),
         }

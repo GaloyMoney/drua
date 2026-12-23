@@ -876,8 +876,8 @@ impl ToolSets {
 fn fill_empty_result(name: &str, raw: CallToolResult) -> CallToolResult {
     let empty = raw.is_error != Some(true)
         && raw.structured_content.is_none()
-        && raw.content.iter().all(|c| match &c.raw {
-            rmcp::model::RawContent::Text(t) => t.text.is_empty(),
+        && raw.content.iter().all(|c| match c {
+            rmcp::model::ContentBlock::Text(t) => t.text.is_empty(),
             _ => false,
         });
     if !empty {
@@ -887,7 +887,7 @@ fn fill_empty_result(name: &str, raw: CallToolResult) -> CallToolResult {
         tool = name,
         "tool returned an empty result; substituting placeholder"
     );
-    CallToolResult::success(vec![rmcp::model::Content::text(format!(
+    CallToolResult::success(vec![rmcp::model::ContentBlock::text(format!(
         "(tool {name} returned no output)"
     ))])
 }
@@ -1477,13 +1477,13 @@ mod tests {
                 .as_ref()
                 .is_some_and(|a| a.contains_key("success"))
             {
-                Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                    "ok",
-                )]))
+                Ok(CallToolResult::success(vec![
+                    rmcp::model::ContentBlock::text("ok"),
+                ]))
             } else {
-                Ok(CallToolResult::error(vec![rmcp::model::Content::text(
-                    "missing required field `success`",
-                )]))
+                Ok(CallToolResult::error(vec![
+                    rmcp::model::ContentBlock::text("missing required field `success`"),
+                ]))
             }
         }
     }
@@ -1926,9 +1926,9 @@ mod tests {
             _subject: &AuthSubject,
             _arguments: Option<JsonObject>,
         ) -> Result<CallToolResult, ToolSetsError> {
-            Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                "",
-            )]))
+            Ok(CallToolResult::success(vec![
+                rmcp::model::ContentBlock::text(""),
+            ]))
         }
     }
 
@@ -1978,7 +1978,7 @@ mod tests {
     #[test]
     fn fill_empty_result_replaces_empty_success_content() {
         for empty in [
-            CallToolResult::success(vec![rmcp::model::Content::text("")]),
+            CallToolResult::success(vec![rmcp::model::ContentBlock::text("")]),
             CallToolResult::success(vec![]),
         ] {
             let filled = fill_empty_result("probe", empty);
@@ -1992,13 +1992,13 @@ mod tests {
 
     #[test]
     fn fill_empty_result_leaves_real_output_and_errors_alone() {
-        let ok = CallToolResult::success(vec![rmcp::model::Content::text("x")]);
+        let ok = CallToolResult::success(vec![rmcp::model::ContentBlock::text("x")]);
         assert_eq!(
             drua_tool_caching::extract_text(&fill_empty_result("p", ok)),
             "x"
         );
 
-        let err = CallToolResult::error(vec![rmcp::model::Content::text("")]);
+        let err = CallToolResult::error(vec![rmcp::model::ContentBlock::text("")]);
         let kept = fill_empty_result("p", err);
         assert_eq!(kept.is_error, Some(true));
         assert_eq!(drua_tool_caching::extract_text(&kept), "");
@@ -2016,7 +2016,7 @@ mod tests {
 
         let seed = EventContext::current().data();
         let outcome = async {
-            let err = CallToolResult::error(vec![rmcp::model::Content::text("boom")]);
+            let err = CallToolResult::error(vec![rmcp::model::ContentBlock::text("boom")]);
             record_result_outcome(&err);
             Audit::collect_context().and_then(|c| c.outcome)
         }
@@ -2028,7 +2028,7 @@ mod tests {
         }
 
         let outcome = async {
-            let ok = CallToolResult::success(vec![rmcp::model::Content::text("fine")]);
+            let ok = CallToolResult::success(vec![rmcp::model::ContentBlock::text("fine")]);
             record_result_outcome(&ok);
             Audit::collect_context().and_then(|c| c.outcome)
         }

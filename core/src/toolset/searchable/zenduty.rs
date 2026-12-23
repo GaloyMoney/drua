@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde::Deserialize;
 use zenduty_client::{IncidentStatus, ListIncidentsParams, ZendutyClient};
 
@@ -475,7 +475,7 @@ impl SearchableToolSet for ZendutyToolSet {
                     .collect();
                 let out = serde_json::json!({ "notes": mapped });
                 let text = serde_json::to_string_pretty(&out).unwrap_or_default();
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(out);
                 Ok(result)
             }
@@ -490,7 +490,7 @@ impl SearchableToolSet for ZendutyToolSet {
                     "note_id": args.note_id,
                 });
                 let text = serde_json::to_string_pretty(&out).unwrap_or_default();
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(out);
                 Ok(result)
             }
@@ -584,7 +584,7 @@ fn tool_entry(
 fn typed_result<T: serde::Serialize>(value: &T) -> CallToolResult {
     let structured = serde_json::to_value(value).expect("serialization");
     let text = serde_json::to_string_pretty(&structured).unwrap_or_default();
-    let mut result = CallToolResult::success(vec![Content::text(text)]);
+    let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
     result.structured_content = Some(structured);
     result
 }

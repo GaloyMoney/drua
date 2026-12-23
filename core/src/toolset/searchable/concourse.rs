@@ -2,7 +2,7 @@ use std::sync::{Arc, LazyLock};
 
 use concourse_client::ConcourseClient;
 use drua_tool_caching::ToolOutputShape;
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde::Deserialize;
 
 use crate::auth::AuthSubject;
@@ -560,7 +560,7 @@ impl SearchableToolSet for ConcourseToolSet {
                     .list_job_builds(&params.pipeline, &params.job, Some(1))
                     .await?;
                 let Some(latest) = builds.first() else {
-                    return Ok(CallToolResult::success(vec![Content::text(
+                    return Ok(CallToolResult::success(vec![ContentBlock::text(
                         "No builds found for this job.",
                     )]));
                 };
@@ -586,7 +586,7 @@ impl SearchableToolSet for ConcourseToolSet {
                 };
                 let out = BuildLogsOutput { logs };
                 let structured = serde_json::to_value(&out).expect("serialization");
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(structured);
                 Ok(result)
             }
@@ -697,7 +697,7 @@ impl SearchableToolSet for ConcourseToolSet {
                         "No check build available for resource `{}` in pipeline `{}` yet.",
                         params.resource, params.pipeline
                     );
-                    return Ok(CallToolResult::success(vec![Content::text(msg)]));
+                    return Ok(CallToolResult::success(vec![ContentBlock::text(msg)]));
                 };
                 let logs = self.client.get_build_logs(build.id as i64).await?;
                 let text = if logs.is_empty() {
@@ -716,7 +716,7 @@ impl SearchableToolSet for ConcourseToolSet {
                     logs,
                 };
                 let structured = serde_json::to_value(&out).expect("serialization");
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(structured);
                 Ok(result)
             }
@@ -753,7 +753,7 @@ fn tool_entry(
 fn typed_result<T: serde::Serialize>(value: &T) -> CallToolResult {
     let structured = serde_json::to_value(value).expect("serialization");
     let text = serde_json::to_string_pretty(&structured).unwrap_or_default();
-    let mut result = CallToolResult::success(vec![Content::text(text)]);
+    let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
     result.structured_content = Some(structured);
     result
 }

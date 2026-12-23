@@ -8,7 +8,7 @@ use drua_core::toolset::{ToolSets, ToolSetsConfig, ToolSetsError, TopLevelTool};
 use llm::prompt::AssistantBlock;
 use llm::response::StopReason;
 use llm::{PromptRequest, PromptResponse, PromptResult, Usage};
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use tokio::sync::mpsc;
 
 const PG_CON: &str = "postgres://user:password@localhost:5432/drua";
@@ -279,7 +279,7 @@ impl TopLevelTool for PingTool {
         _subject: &AuthSubject,
         _arguments: Option<JsonObject>,
     ) -> Result<CallToolResult, ToolSetsError> {
-        Ok(CallToolResult::success(vec![Content::text("pong")]))
+        Ok(CallToolResult::success(vec![ContentBlock::text("pong")]))
     }
 }
 
@@ -512,7 +512,7 @@ impl TopLevelTool for AlwaysFailingTool {
         _subject: &AuthSubject,
         _arguments: Option<JsonObject>,
     ) -> Result<CallToolResult, ToolSetsError> {
-        Ok(CallToolResult::error(vec![Content::text("boom")]))
+        Ok(CallToolResult::error(vec![ContentBlock::text("boom")]))
     }
 }
 

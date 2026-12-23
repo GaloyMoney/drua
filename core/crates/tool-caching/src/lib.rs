@@ -21,7 +21,7 @@ pub use walker::Walker;
 
 use repo::ToolCacheRepo;
 
-use rmcp::model::{CallToolResult, Content, RawContent};
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -403,8 +403,8 @@ pub fn extract_text(result: &CallToolResult) -> String {
     result
         .content
         .iter()
-        .filter_map(|c| match &c.raw {
-            RawContent::Text(t) => Some(t.text.as_str()),
+        .filter_map(|c| match c {
+            ContentBlock::Text(t) => Some(t.text.as_str()),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -432,24 +432,24 @@ pub fn tool_result_value(result: &CallToolResult) -> Value {
     )
 }
 
-fn content_to_value(content: &Content) -> Value {
+fn content_to_value(content: &ContentBlock) -> Value {
     let mut value = serde_json::to_value(content).unwrap_or(Value::Null);
-    match &content.raw {
-        RawContent::Image(image) => {
+    match content {
+        ContentBlock::Image(image) => {
             replace_key(
                 &mut value,
                 "data",
                 Value::String(format!("<base64 image elided; {} bytes>", image.data.len())),
             );
         }
-        RawContent::Audio(audio) => {
+        ContentBlock::Audio(audio) => {
             replace_key(
                 &mut value,
                 "data",
                 Value::String(format!("<base64 audio elided; {} bytes>", audio.data.len())),
             );
         }
-        RawContent::Resource(resource) => {
+        ContentBlock::Resource(resource) => {
             if let rmcp::model::ResourceContents::BlobResourceContents { blob, .. } =
                 &resource.resource
             {
@@ -463,7 +463,7 @@ fn content_to_value(content: &Content) -> Value {
                 );
             }
         }
-        RawContent::Text(_) | RawContent::ResourceLink(_) => {}
+        _ => {}
     }
     value
 }
@@ -487,7 +487,7 @@ fn replace_key(value: &mut Value, key: &str, replacement: Value) -> bool {
 }
 
 fn is_simple_text_result(result: &CallToolResult) -> bool {
-    result.content.len() == 1 && matches!(result.content[0].raw, RawContent::Text(_))
+    result.content.len() == 1 && matches!(result.content[0], ContentBlock::Text(_))
 }
 
 /// If the upstream carries a structured channel and the content vec is
@@ -508,7 +508,7 @@ fn ensure_text_channel(mut result: CallToolResult) -> CallToolResult {
         return result;
     };
     let text = serde_json::to_string_pretty(structured).unwrap_or_default();
-    result.content = vec![Content::text(text)];
+    result.content = vec![ContentBlock::text(text)];
     result
 }
 
@@ -519,8 +519,8 @@ mod tests {
     #[test]
     fn tool_result_value_preserves_embedded_text_resources() {
         let result = CallToolResult::success(vec![
-            Content::text("downloaded"),
-            Content::resource(rmcp::model::ResourceContents::text(
+            ContentBlock::text("downloaded"),
+            ContentBlock::resource(rmcp::model::ResourceContents::text(
                 "file-body",
                 "repo://owner/repo/file.txt",
             )),
@@ -541,8 +541,8 @@ mod tests {
     #[test]
     fn tool_result_value_omits_binary_payloads() {
         let result = CallToolResult::success(vec![
-            Content::image("abcdefgh", "image/png"),
-            Content::resource(rmcp::model::ResourceContents::blob(
+            ContentBlock::image("abcdefgh", "image/png"),
+            ContentBlock::resource(rmcp::model::ResourceContents::blob(
                 "0123456789",
                 "repo://owner/repo/image.png",
             )),

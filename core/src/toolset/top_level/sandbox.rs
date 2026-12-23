@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::instance_client::ExecuteRequest;
 use serde::Deserialize;
 
@@ -201,12 +201,12 @@ impl TopLevelTool for ProjectSandbox {
                         .sandboxes
                         .wait_until_ready(sandbox.id, std::time::Duration::from_secs(360))
                         .await?;
-                    return Ok(CallToolResult::success(vec![Content::text(
+                    return Ok(CallToolResult::success(vec![ContentBlock::text(
                         format_sandbox(&ready),
                     )]));
                 }
 
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Sandbox creation requested. Pass `wait: true` (the default) \
                      to block until ready, or poll `get` until state=ready.\n\n{}",
                     format_sandbox(&sandbox)
@@ -216,7 +216,7 @@ impl TopLevelTool for ProjectSandbox {
             SandboxCommand::List => {
                 let sandboxes = self.sandboxes.list_for_project(subject, project_id).await?;
 
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_sandboxes(&sandboxes),
                 )]))
             }
@@ -228,7 +228,7 @@ impl TopLevelTool for ProjectSandbox {
 
                 let sandbox = self.sandboxes.find_by_id(subject, sandbox_id).await?;
 
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_sandbox(&sandbox),
                 )]))
             }
@@ -259,11 +259,11 @@ impl TopLevelTool for ProjectSandbox {
                         .sandboxes
                         .wait_until_ready(sandbox.id, std::time::Duration::from_secs(360))
                         .await?;
-                    Ok(CallToolResult::success(vec![Content::text(
+                    Ok(CallToolResult::success(vec![ContentBlock::text(
                         format_sandbox(&ready),
                     )]))
                 } else {
-                    Ok(CallToolResult::success(vec![Content::text(format!(
+                    Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                         "Sandbox restart requested. Pass `wait: true` (the default) to \
                          block until ready, or poll `get` until state=ready.\n\n{}",
                         format_sandbox(&sandbox)
@@ -276,7 +276,7 @@ impl TopLevelTool for ProjectSandbox {
                     ToolSetsError::MissingArgument("sandbox_id is required for suspend".to_string())
                 })?;
                 let sandbox = self.sandboxes.suspend(subject, sandbox_id).await?;
-                Ok(CallToolResult::success(vec![Content::text(
+                Ok(CallToolResult::success(vec![ContentBlock::text(
                     format_sandbox(&sandbox),
                 )]))
             }
@@ -339,14 +339,14 @@ async fn execute_inspect(
                     .join("\n");
             }
 
-            let content = vec![Content::text(output)];
+            let content = vec![ContentBlock::text(output)];
             if resp.is_error {
                 Ok(CallToolResult::error(content))
             } else {
                 Ok(CallToolResult::success(content))
             }
         }
-        Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+        Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
             "sandbox /execute call failed: {e}"
         ))])),
     }

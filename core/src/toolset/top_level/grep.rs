@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::GrepInput;
 
 use crate::audit::Audit;
@@ -100,7 +100,7 @@ impl Grep {
             if t.trim().is_empty() {
                 input.type_ = None;
             } else if !is_known_rg_type(t) {
-                return Ok(CallToolResult::error(vec![Content::text(format!(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Grep failed: unknown ripgrep `type` {t:?}. \
                      `type` is a ripgrep language tag (e.g. `rust`, `py`, `ts`, `js`, \
                      `md`, `json`, `toml`, `yaml`, `sh`, `go`, `c`, `cpp`, `java`). \
@@ -147,7 +147,7 @@ impl Grep {
                     GREP_OUTPUT.success(output, &out)
                 })
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "sandbox /execute call failed: {e}"
             ))])),
         }

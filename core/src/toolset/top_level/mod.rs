@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 
 use super::error::ToolSetsError;
 
@@ -122,14 +122,14 @@ impl<T: serde::Serialize + schemars::JsonSchema> OutputSchema<T> {
 
     pub fn success(&self, text: impl Into<String>, value: &T) -> CallToolResult {
         let structured = serde_json::to_value(value).expect("structured output serialization");
-        let mut result = CallToolResult::success(vec![Content::text(text.into())]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(text.into())]);
         result.structured_content = Some(structured);
         result
     }
 
     pub fn error(&self, text: impl Into<String>, value: &T) -> CallToolResult {
         let structured = serde_json::to_value(value).expect("structured output serialization");
-        let mut result = CallToolResult::error(vec![Content::text(text.into())]);
+        let mut result = CallToolResult::error(vec![ContentBlock::text(text.into())]);
         result.structured_content = Some(structured);
         result
     }
