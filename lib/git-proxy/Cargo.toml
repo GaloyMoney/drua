@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 async-trait = "0.1"
 bytes = "1"
-git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "vendored-openssl", "https"] }
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2", "vendored-openssl", "https"] }
 gix-error = "0.5"
 gix-packetline = { version = "0.24", features = ["blocking-io"] }
 globset = { workspace = true }
