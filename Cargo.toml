@@ -157,8 +157,8 @@ globset = "0.4"
 clap = { version = "4", features = ["derive", "env"] }
 
 # TUI
-ratatui = "0.29"
-crossterm = "0.28"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+crossterm = "0.29"
 libc = "0.2"
 
 # Telegram bot
