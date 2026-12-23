@@ -1,8 +1,48 @@
 #@ load("@ytt:data", "data")
+#@ load("@ytt:json", "json")
 
 #@ def nix_flake_image_config():
 type: registry-image
 source:
   repository: ghcr.io/nix-community/docker-nixpkgs/cachix-flakes
   tag: latest-x86_64-linux
+#@ end
+
+#! GCP Workload Identity Federation; per-job bindings live in galoy-deployments
+#! gcp/galoy-agents/{inception/concourse-wif.tf,platform/bucket.tf}.
+#@ def gcp_wif_var_source():
+name: concourse-gcp-wif
+type: idtoken
+config:
+  audience:
+  - https://ci.galoy.io/gcp-wif
+  subject_scope: job
+  expires_in: 1h
+#@ end
+
+#! Pair with `no_get: true`: the implicit get has no credentials.
+#@ def gcp_wif_tofu_env(service_account):
+GOOGLE_CREDENTIALS: #@ json.encode({"type": "external_account", "audience": "//iam.googleapis.com/projects/86918062699/locations/global/workloadIdentityPools/concourse/providers/concourse-oidc", "subject_token_type": "urn:ietf:params:oauth:token-type:jwt", "token_url": "https://sts.googleapis.com/v1/token", "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/" + service_account + ":generateAccessToken", "credential_source": {"executable": {"command": "/bin/concourse-oidc-credential", "timeout_millis": 30000}}})
+GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES: "1"
+CONCOURSE_OIDC_TOKEN: ((concourse-gcp-wif:token))
+#@ end
+
+#@ def gcs_task(name, inputs, outputs, args):
+task: #@ name
+config:
+  platform: linux
+  image_resource:
+    type: registry-image
+    source:
+      repository: google/cloud-sdk
+      tag: slim
+  inputs: #@ inputs
+  outputs: #@ outputs
+  params:
+    GCS_BUCKET: #@ data.values.code_assistant_gcs_bucket
+    GCP_SERVICE_ACCOUNT: #@ data.values.models_gcp_service_account
+    GCP_OIDC_TOKEN: ((concourse-gcp-wif:token))
+  run:
+    path: #@ inputs[0]["name"] + "/ci/tasks/gcs.sh"
+    args: #@ args
 #@ end
