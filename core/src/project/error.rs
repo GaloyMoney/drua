@@ -11,22 +11,20 @@ use crate::project_secret::ProjectSecretError;
 use crate::sandbox::SandboxError;
 use crate::skill::SkillError;
 
-use super::repo::{ProjectCreateError, ProjectFindError, ProjectModifyError, ProjectQueryError};
+use super::repo::ProjectConstraintViolation;
 
 #[derive(Error, Debug)]
 pub enum ProjectError {
+    #[error("Project not found")]
+    NotFound,
     #[error("ProjectError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
-    #[error("ProjectError - Create: {0}")]
-    Create(#[from] ProjectCreateError),
-    #[error("ProjectError - Modify: {0}")]
-    Modify(#[from] ProjectModifyError),
-    #[error("ProjectError - Find: {0}")]
-    Find(#[from] ProjectFindError),
+    #[error("ProjectError - Write: {0}")]
+    Write(#[from] es_entity::RepoWriteError<ProjectConstraintViolation>),
+    #[error("ProjectError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
     #[error("ProjectError - Agent: {0}")]
     Agent(#[from] AgentError),
-    #[error("ProjectError - Query: {0}")]
-    Query(#[from] ProjectQueryError),
     #[error("ProjectError - Authorization: {0}")]
     Authorization(#[from] AuthorizationError),
     #[error("ProjectError - Library: {0}")]

@@ -3,6 +3,7 @@ mod entity;
 pub mod error;
 pub(crate) mod repo;
 
+use crate::pagination::PageExt as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -359,7 +360,11 @@ impl Sandboxes {
         sub: &AuthSubject,
         id: impl Into<SandboxId> + std::fmt::Debug,
     ) -> Result<Sandbox, SandboxError> {
-        let sandbox = self.repo.find_by_id(id.into()).await?;
+        let sandbox = self
+            .repo
+            .maybe_find_by_id(id.into())
+            .await?
+            .ok_or(SandboxError::NotFound)?;
         sub.can(
             AuthVerb::Read,
             AuthResource::Sandbox(sandbox.project_id, Some(sandbox.id)),
@@ -425,7 +430,7 @@ impl Sandboxes {
             .list_for_name_by_created_at(name.to_string(), query, ListDirection::Ascending)
             .await?;
         result
-            .entities
+            .into_entities()
             .into_iter()
             .find(|s| s.project_id == project_id && s.workflow_id.is_none())
             .ok_or_else(|| SandboxError::NameNotFound {
@@ -479,7 +484,7 @@ impl Sandboxes {
             .list_for_project_id_by_created_at(project_id, query, ListDirection::Descending)
             .await?;
         Ok(result
-            .entities
+            .into_entities()
             .into_iter()
             .find(|s| s.name == storage_name && s.workflow_id == Some(workflow_id)))
     }
@@ -667,23 +672,14 @@ impl Sandboxes {
         };
 
         loop {
-            let mut result = self
+            let result = self
                 .repo
                 .list_for_project_id_by_created_at(project_id, query, ListDirection::Descending)
                 .await?;
-            // See `list_all_for_project_in_op`: `into_next_query` needs
-            // `entities.len()` intact, so read pagination fields first.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
-            all.append(&mut result.entities);
-            if !has_next_page {
-                break;
-            }
-            query = PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let (entities, next) = result.into_parts();
+            all.extend(entities);
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(all)
     }
@@ -962,7 +958,7 @@ impl Sandboxes {
             after: None,
         };
         loop {
-            let mut result = self
+            let result = self
                 .repo
                 .list_for_workflow_id_by_created_at_in_op(
                     &mut *op,
@@ -971,19 +967,10 @@ impl Sandboxes {
                     ListDirection::Descending,
                 )
                 .await?;
-            // See `list_all_for_project_in_op`: `into_next_query` needs
-            // `entities.len()` intact, so read pagination fields first.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
-            all.append(&mut result.entities);
-            if !has_next_page {
-                break;
-            }
-            query = PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let (entities, next) = result.into_parts();
+            all.extend(entities);
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(all)
     }
@@ -1002,7 +989,7 @@ impl Sandboxes {
             after: None,
         };
         loop {
-            let mut result = self
+            let result = self
                 .repo
                 .list_for_project_id_by_created_at_in_op(
                     &mut *op,
@@ -1011,20 +998,10 @@ impl Sandboxes {
                     ListDirection::Descending,
                 )
                 .await?;
-            // `into_next_query` reads `entities.len()` to size the next
-            // page, so it must run before anything drains `entities` —
-            // read the pagination fields first, then take the entities.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
-            all.append(&mut result.entities);
-            if !has_next_page {
-                break;
-            }
-            query = PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let (entities, next) = result.into_parts();
+            all.extend(entities);
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(all)
     }

@@ -65,8 +65,7 @@ pub enum AgentEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Agent {
     pub id: AgentId,
     pub project_id: ProjectId,
@@ -78,20 +77,15 @@ pub struct Agent {
     /// for backward-compatible JSON serialization.
     pub authz_scopes: HashSet<AuthScope>,
     /// At most one attached sandbox at a time (enforced by `sandbox_attached`).
-    #[builder(default)]
     pub attached_sandbox: Option<(SandboxId, SandboxAgentMode)>,
     /// `Some` for agents spawned by a workflow run — hidden from
     /// `Agents::list_for_project`. Set together with `workflow_run_id`.
-    #[builder(default)]
     pub workflow_id: Option<WorkflowDefinitionId>,
-    #[builder(default)]
     pub workflow_run_id: Option<WorkflowRunId>,
     /// Set on workflow step agents — the schema the `submit_output`
     /// tool validates the model's args against. `None` for non-workflow
     /// agents.
-    #[builder(default)]
     pub output_schema: Option<OutputSchema>,
-    #[builder(default)]
     pub space_writes_mode: Option<SpaceWritesMode>,
     events: EntityEvents<AgentEvent>,
 }
@@ -220,7 +214,7 @@ impl Agent {
 
 impl TryFromEvents<AgentEvent> for Agent {
     fn try_from_events(events: EntityEvents<AgentEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = AgentBuilder::default();
+        let mut builder = Self::hydrator();
         let mut scopes: HashSet<AuthScope> = HashSet::new();
         let mut attached_sandbox: Option<(SandboxId, SandboxAgentMode)> = None;
 
@@ -238,16 +232,16 @@ impl TryFromEvents<AgentEvent> for Agent {
                     output_schema,
                     space_writes_mode,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .project_id(*project_id)
                         .agent_role(*agent_role)
                         .name(name.clone())
                         .project_name(project_name.clone())
-                        .workflow_id(*workflow_id)
-                        .workflow_run_id(*workflow_run_id)
-                        .output_schema(output_schema.as_deref().cloned())
-                        .space_writes_mode(*space_writes_mode);
+                        .maybe_workflow_id(*workflow_id)
+                        .maybe_workflow_run_id(*workflow_run_id)
+                        .maybe_output_schema(output_schema.as_deref().cloned())
+                        .maybe_space_writes_mode(*space_writes_mode);
                     scopes = authz_scopes.iter().cloned().collect();
                 }
                 AgentEvent::AuthScopesUpdated { added, removed } => {
@@ -271,9 +265,8 @@ impl TryFromEvents<AgentEvent> for Agent {
 
         builder
             .authz_scopes(scopes)
-            .attached_sandbox(attached_sandbox)
-            .events(events)
-            .build()
+            .maybe_attached_sandbox(attached_sandbox);
+        builder.build(events)
     }
 }
 
@@ -305,8 +298,13 @@ impl NewAgent {
 }
 
 impl IntoEvents<AgentEvent> for NewAgent {
-    fn into_events(self) -> EntityEvents<AgentEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<AgentEvent, FromCaller>,
+    ) -> EntityEvents<AgentEvent> {
+        builder.initial_events(
             self.id,
             [AgentEvent::Initialized {
                 id: self.id,
@@ -326,6 +324,8 @@ impl IntoEvents<AgentEvent> for NewAgent {
 
 #[cfg(test)]
 mod tests {
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
+
     use super::*;
 
     fn build(workflow_id: Option<WorkflowDefinitionId>, run_id: Option<WorkflowRunId>) -> Agent {
@@ -344,7 +344,7 @@ mod tests {
             builder.workflow_run_id(r);
         }
         let new = builder.build().unwrap();
-        Agent::try_from_events(new.into_events()).unwrap()
+        Agent::hydrate_from_new(new).unwrap()
     }
 
     #[test]

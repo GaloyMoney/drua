@@ -31,17 +31,14 @@ pub enum ProjectEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Project {
     pub id: ProjectId,
     pub lead_agent_id: AgentId,
     pub name: String,
-    #[builder(setter(strip_option), default)]
     pub description: Option<String>,
-    #[builder(setter(strip_option), default)]
     pub archived_at: Option<DateTime<Utc>>,
-    #[builder(default)]
+    #[es_entity(default)]
     pub mounted_spaces: Vec<SpaceId>,
     events: EntityEvents<ProjectEvent>,
 }
@@ -106,7 +103,7 @@ impl core::fmt::Display for Project {
 
 impl TryFromEvents<ProjectEvent> for Project {
     fn try_from_events(events: EntityEvents<ProjectEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = ProjectBuilder::default();
+        let mut builder = Self::hydrator();
         let mut mounted_spaces: Vec<SpaceId> = Vec::new();
 
         for event in events.iter_all() {
@@ -117,21 +114,21 @@ impl TryFromEvents<ProjectEvent> for Project {
                     name,
                     description,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .lead_agent_id(*lead_agent_id)
                         .name(name.clone());
                     if let Some(desc) = description {
-                        builder = builder.description(desc.clone());
+                        builder.description(desc.clone());
                     }
                 }
                 ProjectEvent::Updated { description } => {
                     if let Some(desc) = description {
-                        builder = builder.description(desc.clone());
+                        builder.description(desc.clone());
                     }
                 }
                 ProjectEvent::Archived { archived_at } => {
-                    builder = builder.archived_at(*archived_at);
+                    builder.archived_at(*archived_at);
                 }
                 ProjectEvent::SpaceMounted { space_id } => {
                     if !mounted_spaces.contains(space_id) {
@@ -144,10 +141,8 @@ impl TryFromEvents<ProjectEvent> for Project {
             }
         }
 
-        builder
-            .mounted_spaces(mounted_spaces)
-            .events(events)
-            .build()
+        builder.mounted_spaces(mounted_spaces);
+        builder.build(events)
     }
 }
 
@@ -172,8 +167,13 @@ impl NewProject {
 }
 
 impl IntoEvents<ProjectEvent> for NewProject {
-    fn into_events(self) -> EntityEvents<ProjectEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<ProjectEvent, FromCaller>,
+    ) -> EntityEvents<ProjectEvent> {
+        builder.initial_events(
             self.id,
             [ProjectEvent::Initialized {
                 id: self.id,
@@ -187,7 +187,7 @@ impl IntoEvents<ProjectEvent> for NewProject {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::{HydrateFromEvents as _, HydrateFromNewCallerSourced as _};
 
     use crate::primitives::{AgentId, ProjectId};
 
@@ -202,7 +202,7 @@ mod tests {
             .build()
             .unwrap();
 
-        Project::try_from_events(new.into_events()).unwrap()
+        Project::hydrate_from_new(new).unwrap()
     }
 
     #[test]
@@ -244,7 +244,7 @@ mod tests {
             .build()
             .unwrap();
 
-        let project = Project::try_from_events(new.into_events()).unwrap();
+        let project = Project::hydrate_from_new(new).unwrap();
         assert_eq!(project.name, "minimal");
         assert_eq!(project.description, None);
     }
@@ -286,7 +286,7 @@ mod tests {
         let id = ProjectId::new();
         let space_a = crate::primitives::SpaceId::new();
 
-        let events = es_entity::EntityEvents::init(
+        let project = Project::hydrate_from_events(
             id,
             [
                 super::ProjectEvent::Initialized {
@@ -299,8 +299,8 @@ mod tests {
                 super::ProjectEvent::SpaceUnmounted { space_id: space_a },
                 super::ProjectEvent::SpaceMounted { space_id: space_a },
             ],
-        );
-        let project = Project::try_from_events(events).unwrap();
+        )
+        .unwrap();
         assert_eq!(project.mounted_spaces, vec![space_a]);
     }
 
@@ -310,7 +310,7 @@ mod tests {
         let space_a = crate::primitives::SpaceId::new();
         let space_b = crate::primitives::SpaceId::new();
 
-        let events = es_entity::EntityEvents::init(
+        let project = Project::hydrate_from_events(
             id,
             [
                 super::ProjectEvent::Initialized {
@@ -323,8 +323,8 @@ mod tests {
                 super::ProjectEvent::SpaceMounted { space_id: space_b },
                 super::ProjectEvent::SpaceMounted { space_id: space_a },
             ],
-        );
-        let project = Project::try_from_events(events).unwrap();
+        )
+        .unwrap();
         assert_eq!(project.mounted_spaces, vec![space_a, space_b]);
     }
 }

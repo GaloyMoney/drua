@@ -1,4 +1,3 @@
-use derive_builder::Builder;
 use serde::{Deserialize, Serialize};
 
 use es_entity::*;
@@ -65,13 +64,11 @@ pub enum SessionThreadEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct SessionThread {
     pub id: SessionThreadId,
     pub session_id: AgentSessionId,
     pub start_reason: ThreadStartReason,
-    #[builder(default = "NextTurn::Assistant")]
     turn: NextTurn,
     events: EntityEvents<SessionThreadEvent>,
 }
@@ -191,7 +188,8 @@ impl TryFromEvents<SessionThreadEvent> for SessionThread {
     fn try_from_events(
         events: EntityEvents<SessionThreadEvent>,
     ) -> Result<Self, EntityHydrationError> {
-        let mut builder = SessionThreadBuilder::default();
+        let mut builder = Self::hydrator();
+        builder.turn(NextTurn::Assistant);
 
         for event in events.iter_all() {
             match event {
@@ -201,7 +199,7 @@ impl TryFromEvents<SessionThreadEvent> for SessionThread {
                     start_reason,
                     ..
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .session_id(*session_id)
                         .start_reason(*start_reason);
@@ -213,7 +211,7 @@ impl TryFromEvents<SessionThreadEvent> for SessionThread {
                     follows_from,
                     ..
                 } => {
-                    builder = builder.id(*id).session_id(*session_id).start_reason(
+                    builder.id(*id).session_id(*session_id).start_reason(
                         ThreadStartReason::Compaction {
                             from_thread: *follows_from,
                         },
@@ -224,7 +222,7 @@ impl TryFromEvents<SessionThreadEvent> for SessionThread {
                         Some(MessageView::ToolResults(_)) => NextTurn::Assistant,
                         None => NextTurn::User,
                     };
-                    builder = builder.turn(turn);
+                    builder.turn(turn);
                 }
                 SessionThreadEvent::InitializedFromRefresh {
                     id,
@@ -233,7 +231,7 @@ impl TryFromEvents<SessionThreadEvent> for SessionThread {
                     follows_from,
                     ..
                 } => {
-                    builder = builder.id(*id).session_id(*session_id).start_reason(
+                    builder.id(*id).session_id(*session_id).start_reason(
                         ThreadStartReason::ContextRefreshed {
                             from_thread: *follows_from,
                         },
@@ -244,24 +242,24 @@ impl TryFromEvents<SessionThreadEvent> for SessionThread {
                         Some(MessageView::ToolResults(_)) => NextTurn::Assistant,
                         None => NextTurn::User,
                     };
-                    builder = builder.turn(turn);
+                    builder.turn(turn);
                 }
                 SessionThreadEvent::UserTurn { .. } => {
-                    builder = builder.turn(NextTurn::Assistant);
+                    builder.turn(NextTurn::Assistant);
                 }
                 SessionThreadEvent::AssistantTurn { .. } => {
-                    builder = builder.turn(NextTurn::User);
+                    builder.turn(NextTurn::User);
                 }
                 SessionThreadEvent::AssistantToolUse { .. } => {
-                    builder = builder.turn(NextTurn::ToolUse);
+                    builder.turn(NextTurn::ToolUse);
                 }
                 SessionThreadEvent::ToolResultsTurn { .. } => {
-                    builder = builder.turn(NextTurn::Assistant);
+                    builder.turn(NextTurn::Assistant);
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -428,28 +426,36 @@ impl NewSessionThreadBuilder {
     pub fn build(self) -> Result<NewSessionThread, EntityHydrationError> {
         Ok(NewSessionThread {
             id: self.id,
-            session_id: self.session_id.ok_or(EntityHydrationError::from(
-                derive_builder::UninitializedFieldError::from("session_id"),
-            ))?,
-            start_reason: self.start_reason.ok_or(EntityHydrationError::from(
-                derive_builder::UninitializedFieldError::from("start_reason"),
-            ))?,
-            model_chain: self.model_chain.ok_or(EntityHydrationError::from(
-                derive_builder::UninitializedFieldError::from("model_chain"),
-            ))?,
-            system_view: self.system_view.ok_or(EntityHydrationError::from(
-                derive_builder::UninitializedFieldError::from("system_view"),
-            ))?,
-            tool_definitions_view: self
-                .tool_definitions_view
-                .ok_or(EntityHydrationError::from(
-                    derive_builder::UninitializedFieldError::from("tool_definitions_view"),
-                ))?,
+            session_id: self.session_id.ok_or(EntityHydrationError::MissingField {
+                entity: "NewSessionThread",
+                field: "session_id",
+            })?,
+            start_reason: self
+                .start_reason
+                .ok_or(EntityHydrationError::MissingField {
+                    entity: "NewSessionThread",
+                    field: "start_reason",
+                })?,
+            model_chain: self.model_chain.ok_or(EntityHydrationError::MissingField {
+                entity: "NewSessionThread",
+                field: "model_chain",
+            })?,
+            system_view: self.system_view.ok_or(EntityHydrationError::MissingField {
+                entity: "NewSessionThread",
+                field: "system_view",
+            })?,
+            tool_definitions_view: self.tool_definitions_view.ok_or(
+                EntityHydrationError::MissingField {
+                    entity: "NewSessionThread",
+                    field: "tool_definitions_view",
+                },
+            )?,
             init: ThreadInitData::Initial {
                 initial_user_messages: self.initial_user_messages.ok_or(
-                    EntityHydrationError::from(derive_builder::UninitializedFieldError::from(
-                        "initial_user_messages",
-                    )),
+                    EntityHydrationError::MissingField {
+                        entity: "NewSessionThread",
+                        field: "initial_user_messages",
+                    },
                 )?,
             },
         })
@@ -457,7 +463,12 @@ impl NewSessionThreadBuilder {
 }
 
 impl IntoEvents<SessionThreadEvent> for NewSessionThread {
-    fn into_events(self) -> EntityEvents<SessionThreadEvent> {
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<SessionThreadEvent, FromCaller>,
+    ) -> EntityEvents<SessionThreadEvent> {
         let event = match self.init {
             ThreadInitData::Initial {
                 initial_user_messages,
@@ -495,6 +506,6 @@ impl IntoEvents<SessionThreadEvent> for NewSessionThread {
                 follows_from,
             },
         };
-        EntityEvents::init(self.id, [event])
+        builder.initial_events(self.id, [event])
     }
 }

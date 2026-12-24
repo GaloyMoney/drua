@@ -1,3 +1,4 @@
+use crate::pagination::PageExt as _;
 use sqlx::PgPool;
 
 use es_entity::*;
@@ -10,6 +11,7 @@ use super::yaml::canonical_workflow_path;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "WorkflowDefinition",
+    id(source = caller),
     columns(
         project_id(ty = "ProjectId", list_for(by(created_at))),
         name(ty = "String"),
@@ -21,7 +23,7 @@ use super::yaml::canonical_workflow_path;
         ),
     ),
     delete = "soft_without_queries",
-    post_persist_hook(method = "sync_to_library", error = "drua_library::LibraryError")
+    post_persist_hook = "sync_to_library"
 )]
 pub struct WorkflowDefinitionRepo {
     pool: PgPool,
@@ -91,7 +93,7 @@ impl WorkflowDefinitionRepo {
             after: None,
         };
         loop {
-            let mut result = self
+            let result = self
                 .list_for_project_id_by_created_at_in_op(
                     &mut *op,
                     project_id,
@@ -99,25 +101,15 @@ impl WorkflowDefinitionRepo {
                     es_entity::ListDirection::Ascending,
                 )
                 .await?;
-            // `into_next_query` needs `entities.len()` intact, so read
-            // pagination fields before taking `entities` below.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
-            let entities = std::mem::take(&mut result.entities);
+            let (entities, next) = result.into_parts();
             if let Some(found) = entities
                 .into_iter()
                 .find(|w| canonical_workflow_path(&w.name, w.project_name.as_deref()) == path)
             {
                 return Ok(Some(found));
             }
-            if !has_next_page {
-                return Ok(None);
-            }
-            query = es_entity::PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let Some(next) = next else { return Ok(None) };
+            query = next;
         }
     }
 
@@ -126,9 +118,12 @@ impl WorkflowDefinitionRepo {
         op: &mut OP,
         entity: &WorkflowDefinition,
         mut new_events: es_entity::LastPersisted<'_, WorkflowDefinitionEvent>,
-    ) -> Result<(), drua_library::LibraryError> {
+    ) -> Result<(), es_entity::RepoFault> {
         if let Some(library) = &self.library {
-            library.sync_entity_in_op(op, entity, &mut new_events).await
+            library
+                .sync_entity_in_op(op, entity, &mut new_events)
+                .await
+                .map_err(drua_library::LibraryError::into_repo_fault)
         } else {
             Ok(())
         }

@@ -19,16 +19,12 @@ pub enum UserEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct User {
     pub id: UserId,
     pub github_id: String,
-    #[builder(setter(strip_option), default)]
     pub email: Option<String>,
-    #[builder(setter(strip_option), default)]
     pub name: Option<String>,
-    #[builder(setter(strip_option), default)]
     pub github_username: Option<String>,
     events: EntityEvents<UserEvent>,
 }
@@ -49,7 +45,7 @@ impl core::fmt::Display for User {
 
 impl TryFromEvents<UserEvent> for User {
     fn try_from_events(events: EntityEvents<UserEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = UserBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -60,21 +56,21 @@ impl TryFromEvents<UserEvent> for User {
                     name,
                     github_username,
                 } => {
-                    builder = builder.id(*id).github_id(github_id.clone());
+                    builder.id(*id).github_id(github_id.clone());
                     if let Some(email) = email {
-                        builder = builder.email(email.clone());
+                        builder.email(email.clone());
                     }
                     if let Some(name) = name {
-                        builder = builder.name(name.clone());
+                        builder.name(name.clone());
                     }
                     if let Some(github_username) = github_username {
-                        builder = builder.github_username(github_username.clone());
+                        builder.github_username(github_username.clone());
                     }
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -101,8 +97,13 @@ impl NewUser {
 }
 
 impl IntoEvents<UserEvent> for NewUser {
-    fn into_events(self) -> EntityEvents<UserEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<UserEvent, FromCaller>,
+    ) -> EntityEvents<UserEvent> {
+        builder.initial_events(
             self.id,
             [UserEvent::Initialized {
                 id: self.id,
@@ -117,7 +118,7 @@ impl IntoEvents<UserEvent> for NewUser {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
 
     use crate::primitives::UserId;
 
@@ -133,7 +134,7 @@ mod tests {
             .build()
             .unwrap();
 
-        User::try_from_events(new_user.into_events()).unwrap()
+        User::hydrate_from_new(new_user).unwrap()
     }
 
     #[test]
@@ -153,7 +154,7 @@ mod tests {
             .build()
             .unwrap();
 
-        let user = User::try_from_events(new_user.into_events()).unwrap();
+        let user = User::hydrate_from_new(new_user).unwrap();
         assert_eq!(user.github_id, "gh-456");
         assert_eq!(user.email, None);
         assert_eq!(user.name, None);

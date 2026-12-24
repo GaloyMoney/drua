@@ -138,25 +138,19 @@ pub enum ChangesetEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Changeset {
     pub id: ChangesetId,
     pub project_id: Option<ProjectId>,
     pub title: String,
-    #[builder(setter(strip_option), default)]
     pub description: Option<String>,
     pub base_oid: String,
     pub head_oid: String,
     pub status: ChangesetStatus,
     pub opened_by: ChangesetActor,
-    #[builder(default)]
     pub pr_number: Option<u64>,
-    #[builder(default)]
     pub pr_url: Option<String>,
-    #[builder(default)]
     pub pr_title: Option<String>,
-    #[builder(default)]
     pub pr_body: Option<String>,
     events: EntityEvents<ChangesetEvent>,
 }
@@ -380,7 +374,7 @@ impl core::fmt::Display for Changeset {
 
 impl TryFromEvents<ChangesetEvent> for Changeset {
     fn try_from_events(events: EntityEvents<ChangesetEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = ChangesetBuilder::default();
+        let mut builder = Self::hydrator();
         let mut status = ChangesetStatus::Open;
 
         for event in events.iter_all() {
@@ -393,22 +387,22 @@ impl TryFromEvents<ChangesetEvent> for Changeset {
                     base_oid,
                     opened_by,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
-                        .project_id(*project_id)
+                        .maybe_project_id(*project_id)
                         .title(title.clone())
                         .base_oid(base_oid.clone())
                         .head_oid(base_oid.clone())
                         .opened_by(*opened_by);
                     if let Some(desc) = description {
-                        builder = builder.description(desc.clone());
+                        builder.description(desc.clone());
                     }
                 }
                 ChangesetEvent::CommitRecorded { head_oid, .. } => {
-                    builder = builder.head_oid(head_oid.clone());
+                    builder.head_oid(head_oid.clone());
                 }
                 ChangesetEvent::Rebased { base_oid, head_oid } => {
-                    builder = builder
+                    builder
                         .base_oid(base_oid.clone())
                         .head_oid(head_oid.clone());
                     status = ChangesetStatus::Open;
@@ -420,12 +414,12 @@ impl TryFromEvents<ChangesetEvent> for Changeset {
                     pr_title,
                     pr_body,
                 } => {
-                    builder = builder
+                    builder
                         .head_oid(head_oid.clone())
-                        .pr_number(Some(*pr_number))
-                        .pr_url(Some(pr_url.clone()))
-                        .pr_title(Some(pr_title.clone()))
-                        .pr_body(Some(pr_body.clone()));
+                        .maybe_pr_number(Some(*pr_number))
+                        .maybe_pr_url(Some(pr_url.clone()))
+                        .maybe_pr_title(Some(pr_title.clone()))
+                        .maybe_pr_body(Some(pr_body.clone()));
                     status = ChangesetStatus::Submitted;
                 }
                 ChangesetEvent::Applied { .. } => {
@@ -446,8 +440,8 @@ impl TryFromEvents<ChangesetEvent> for Changeset {
             }
         }
 
-        builder = builder.status(status);
-        builder.events(events).build()
+        builder.status(status);
+        builder.build(events)
     }
 }
 
@@ -478,8 +472,13 @@ impl NewChangeset {
 }
 
 impl IntoEvents<ChangesetEvent> for NewChangeset {
-    fn into_events(self) -> EntityEvents<ChangesetEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<ChangesetEvent, FromCaller>,
+    ) -> EntityEvents<ChangesetEvent> {
+        builder.initial_events(
             self.id,
             [ChangesetEvent::Opened {
                 id: self.id,
@@ -495,6 +494,8 @@ impl IntoEvents<ChangesetEvent> for NewChangeset {
 
 #[cfg(test)]
 mod tests {
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
+
     use super::*;
 
     fn agent_actor() -> ChangesetActor {
@@ -511,7 +512,7 @@ mod tests {
             .opened_by(agent_actor())
             .build()
             .unwrap();
-        Changeset::try_from_events(new.into_events()).unwrap()
+        Changeset::hydrate_from_new(new).unwrap()
     }
 
     #[test]

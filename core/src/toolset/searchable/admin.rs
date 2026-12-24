@@ -3352,10 +3352,10 @@ mod tests {
     /// the update-vs-untouched semantics.
     fn build_definition(space_writes: SpaceWritesDecl) -> WorkflowDefinition {
         use crate::workflow::WorkflowDefinitionEvent;
-        use es_entity::{EntityEvents, TryFromEvents as _};
+        use es_entity::testing::HydrateFromEvents as _;
 
         let id = WorkflowDefinitionId::new();
-        let events = EntityEvents::init(
+        WorkflowDefinition::hydrate_from_events(
             id,
             [WorkflowDefinitionEvent::Initialized {
                 id,
@@ -3381,8 +3381,8 @@ mod tests {
                 original_path: None,
                 space_writes,
             }],
-        );
-        WorkflowDefinition::try_from_events(events).expect("hydrate")
+        )
+        .expect("hydrate")
     }
 
     #[test]
@@ -3458,7 +3458,7 @@ mod tests {
     /// as `build_definition`.
     fn build_run() -> WorkflowRun {
         use crate::workflow::run::NewWorkflowRun;
-        use es_entity::{IntoEvents as _, TryFromEvents as _};
+        use es_entity::testing::HydrateFromNewCallerSourced as _;
 
         let new = NewWorkflowRun::builder()
             .definition_id(WorkflowDefinitionId::new())
@@ -3477,7 +3477,7 @@ mod tests {
             }])
             .build()
             .unwrap();
-        WorkflowRun::try_from_events(new.into_events()).unwrap()
+        WorkflowRun::hydrate_from_new(new).unwrap()
     }
 
     #[test]

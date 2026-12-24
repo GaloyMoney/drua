@@ -20,13 +20,13 @@ use tracing::instrument;
 
 use crate::library::{AuthedSpaces, LibraryError};
 use crate::primitives::{ProjectId, SpaceId};
-use crate::project::repo::{ProjectFindError, ProjectRepo};
+use crate::project::repo::ProjectRepo;
 use crate::workflow::SpaceWritesMode;
 
 #[derive(Error, Debug)]
 pub enum SpaceMountsError {
     #[error("project lookup: {0}")]
-    Project(#[from] ProjectFindError),
+    Project(#[from] es_entity::RepoFault),
     #[error("library: {0}")]
     Library(#[from] LibraryError),
 }

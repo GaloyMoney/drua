@@ -9,6 +9,7 @@ mod system_prompt;
 
 pub use scope::AgentScope;
 
+use crate::pagination::PageExt as _;
 use std::sync::Arc;
 
 use crate::audit::Audit;
@@ -365,7 +366,7 @@ impl Agents {
             )
             .await?;
         result
-            .entities
+            .into_entities()
             .into_iter()
             .next()
             .map(|a| a.project_name)
@@ -586,7 +587,11 @@ impl Agents {
         sub: &AuthSubject,
         id: impl Into<AgentId> + std::fmt::Debug,
     ) -> Result<Agent, AgentError> {
-        let agent = self.repo.find_by_id(id.into()).await?;
+        let agent = self
+            .repo
+            .maybe_find_by_id(id.into())
+            .await?
+            .ok_or(AgentError::NotFound)?;
         sub.can(
             AuthVerb::Read,
             AuthResource::Agent(agent.project_id, Some(agent.id)),
@@ -728,7 +733,7 @@ impl Agents {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     #[instrument(name = "domain.agent.list_for_workflow_run", skip(self, sub))]
@@ -753,7 +758,7 @@ impl Agents {
                 es_entity::ListDirection::Ascending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     #[instrument(name = "domain.agent.list_for_project_in_op", skip(self, op))]
@@ -770,7 +775,7 @@ impl Agents {
             after: None,
         };
         loop {
-            let mut result = self
+            let result = self
                 .repo
                 .list_for_project_id_by_created_at_in_op(
                     &mut *op,
@@ -779,19 +784,10 @@ impl Agents {
                     es_entity::ListDirection::Descending,
                 )
                 .await?;
-            // `into_next_query` needs `entities.len()` intact, so read
-            // pagination fields before draining `entities` below.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
-            all.append(&mut result.entities);
-            if !has_next_page {
-                break;
-            }
-            query = es_entity::PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let (entities, next) = result.into_parts();
+            all.extend(entities);
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(all)
     }
@@ -820,7 +816,7 @@ impl Agents {
                 es_entity::ListDirection::Ascending,
             )
             .await?;
-        Ok(result.entities.into_iter().find(|a| a.name == name))
+        Ok(result.into_entities().into_iter().find(|a| a.name == name))
     }
 
     #[instrument(name = "domain.agent.delete", skip(self, sub))]
@@ -911,10 +907,10 @@ impl Agents {
                     es_entity::ListDirection::Ascending,
                 )
                 .await?;
-            if result.entities.is_empty() {
+            if result.entities().is_empty() {
                 break;
             }
-            for agent in result.entities {
+            for agent in result.entities() {
                 self.delete_in_op(op, agent.id).await?;
             }
         }
@@ -950,10 +946,10 @@ impl Agents {
                     es_entity::ListDirection::Ascending,
                 )
                 .await?;
-            if result.entities.is_empty() {
+            if result.entities().is_empty() {
                 break;
             }
-            for agent in result.entities {
+            for agent in result.entities() {
                 self.delete_in_op(op, agent.id).await?;
                 deleted.push(agent.id);
             }

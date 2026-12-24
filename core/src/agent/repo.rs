@@ -8,6 +8,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Agent",
+    id(source = caller),
     columns(
         project_id(ty = "ProjectId", list_for(by(created_at))),
         workflow_id(ty = "Option<WorkflowDefinitionId>", list_for(by(created_at))),

@@ -5,21 +5,19 @@ use crate::primitives::{AgentId, ProjectId, SandboxId, WorkflowRunId};
 use crate::sandbox::error::SandboxError;
 use crate::skill::SkillError;
 
-use super::repo::{AgentCreateError, AgentFindError, AgentModifyError, AgentQueryError};
+use super::repo::AgentConstraintViolation;
 use super::session::error::AgentSessionError;
 
 #[derive(Error, Debug)]
 pub enum AgentError {
+    #[error("Agent not found")]
+    NotFound,
     #[error("AgentError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
-    #[error("AgentError - Create: {0}")]
-    Create(#[from] AgentCreateError),
-    #[error("AgentError - Modify: {0}")]
-    Modify(#[from] AgentModifyError),
-    #[error("AgentError - Find: {0}")]
-    Find(#[from] AgentFindError),
-    #[error("AgentError - Query: {0}")]
-    Query(#[from] AgentQueryError),
+    #[error("AgentError - Write: {0}")]
+    Write(#[from] es_entity::RepoWriteError<AgentConstraintViolation>),
+    #[error("AgentError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
     #[error("AgentError - Session: {0}")]
     Session(#[from] AgentSessionError),
     #[error("AgentError - Sandbox: {0}")]

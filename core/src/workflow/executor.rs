@@ -139,7 +139,10 @@ impl Executor {
         run_id: WorkflowRunId,
         cancel: Arc<AtomicBool>,
     ) -> Result<(), WorkflowError> {
-        let mut run = self.runs.find_by_id(run_id).await?;
+        let Some(mut run) = self.runs.maybe_find_by_id(run_id).await? else {
+            tracing::warn!(%run_id, "run deleted; completing job without retry");
+            return Ok(());
+        };
 
         // Terminal on load (including an externally-issued `Cancelled`):
         // nothing left to do. A run cancelled mid-flight lands here on the
@@ -166,7 +169,10 @@ impl Executor {
 
         // Re-read the latest declarations so a recently-edited workflow
         // sees its updated sandbox list on the next trigger.
-        let definition = self.definitions.find_by_id(workflow_id).await?;
+        let Some(definition) = self.definitions.maybe_find_by_id(workflow_id).await? else {
+            tracing::warn!(%run_id, %workflow_id, "definition deleted; completing job without retry");
+            return Ok(());
+        };
         let sandbox_decls = definition.sandboxes.clone();
 
         let space_writes_decl = definition.space_writes.clone();

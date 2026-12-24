@@ -209,7 +209,10 @@ impl Projects {
         sub.can(AuthVerb::Read, AuthResource::Project(Some(id)))?;
         Audit::record_action_if_unset("project.find_by_id");
         Audit::record_project_id(id);
-        Ok(self.repo.find_by_id(id).await?)
+        self.repo
+            .maybe_find_by_id(id)
+            .await?
+            .ok_or(ProjectError::NotFound)
     }
 
     #[instrument(name = "domain.project.list", skip(self, sub))]
@@ -595,7 +598,7 @@ pub(crate) fn personal_project_name(user: &User) -> String {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
 
     use super::personal_project_name;
     use crate::primitives::UserId;
@@ -611,7 +614,7 @@ mod tests {
         if let Some(g) = github_username {
             b.github_username(g.to_string());
         }
-        User::try_from_events(b.build().unwrap().into_events()).unwrap()
+        User::hydrate_from_new(b.build().unwrap()).unwrap()
     }
 
     #[test]
