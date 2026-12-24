@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use serde::Deserialize;
 
 use crate::auth::{AuthResource, AuthSubject, AuthVerb};
@@ -155,8 +155,8 @@ impl TopLevelTool for UseSkillTool {
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
 
                 match rendered {
-                    Some(body) => Ok(CallToolResult::success(vec![Content::text(body)])),
-                    None => Ok(CallToolResult::error(vec![Content::text(format!(
+                    Some(body) => Ok(CallToolResult::success(vec![ContentBlock::text(body)])),
+                    None => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                         "Unknown skill: {name}"
                     ))])),
                 }
@@ -171,7 +171,7 @@ impl TopLevelTool for UseSkillTool {
                     .map_err(|e| ToolSetsError::Skill(e.to_string()))?;
 
                 if results.is_empty() {
-                    return Ok(CallToolResult::success(vec![Content::text(
+                    return Ok(CallToolResult::success(vec![ContentBlock::text(
                         "No skills found matching your query.",
                     )]));
                 }
@@ -181,7 +181,7 @@ impl TopLevelTool for UseSkillTool {
                     .map(|r| format!("- {} — {}", r.fields.name, truncate(&r.fields.content, 200)))
                     .collect::<Vec<_>>()
                     .join("\n");
-                Ok(CallToolResult::success(vec![Content::text(format!(
+                Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                     "Found {} skill(s):\n\n{text}",
                     results.len(),
                 ))]))

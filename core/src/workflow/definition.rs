@@ -3,11 +3,12 @@
 //! `WorkflowRunEvent::Initialized` — wire-format changes here must
 //! stay backward-compatible.
 
+use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use llm::ModelChain;
-use schemars::schema::{InstanceType, RootSchema, Schema, SingleOrVec};
+use schemars::Schema;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::agent::session::CompactionOverride;
@@ -20,7 +21,7 @@ use crate::sandbox::{SandboxAgentMode, SandboxMode, SandboxSpecs};
 /// invalid roots unrepresentable.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(transparent)]
-pub struct OutputSchema(RootSchema);
+pub struct OutputSchema(Schema);
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum OutputSchemaError {
@@ -29,6 +30,12 @@ pub enum OutputSchemaError {
          roots are rejected by MCP — wrap the union under a struct field instead"
     )]
     NotObjectRoot,
+    #[error("output_schema properties must be a map of JSON schemas")]
+    InvalidProperties,
+    #[error("output_schema required must be an array of field names")]
+    InvalidRequired,
+    #[error("output_schema is not a valid Draft 7 schema at `{0}`")]
+    InvalidSchema(String),
 }
 
 /// Defence-in-depth check on top of provider-side `strict: true`.
@@ -44,49 +51,83 @@ pub enum OutputValidationError {
 }
 
 impl OutputSchema {
-    pub fn new(mut schema: RootSchema) -> Result<Self, OutputSchemaError> {
-        match &schema.schema.instance_type {
-            Some(SingleOrVec::Single(t)) if **t == InstanceType::Object => {}
-            Some(SingleOrVec::Vec(types))
-                if types.len() == 1 && types[0] == InstanceType::Object => {}
+    pub fn new(schema: Schema) -> Result<Self, OutputSchemaError> {
+        let schema = Self::normalize(schema)?;
+        // Validate the schema itself without resolving user-provided references.
+        jsonschema::draft7::meta::validate(schema.0.as_value())
+            .map_err(|error| OutputSchemaError::InvalidSchema(error.instance_path().to_string()))?;
+        Ok(schema)
+    }
+
+    // Replay must still accept schemas saved by older versions. New MCP and
+    // YAML inputs go through Self::new, including nested schema validation.
+    fn deserialize_stored<'de, D: Deserializer<'de>>(de: D) -> Result<Box<Self>, D::Error> {
+        Self::normalize(Schema::deserialize(de)?)
+            .map(Box::new)
+            .map_err(serde::de::Error::custom)
+    }
+
+    pub(crate) fn deserialize_stored_optional<'de, D: Deserializer<'de>>(
+        de: D,
+    ) -> Result<Option<Box<Self>>, D::Error> {
+        Option::<Schema>::deserialize(de)?
+            .map(Self::normalize)
+            .transpose()
+            .map(|schema| schema.map(Box::new))
+            .map_err(serde::de::Error::custom)
+    }
+
+    fn normalize(mut schema: Schema) -> Result<Self, OutputSchemaError> {
+        let root = schema
+            .as_object_mut()
+            .ok_or(OutputSchemaError::NotObjectRoot)?;
+        match root.get("type") {
+            Some(serde_json::Value::Array(types)) if types == &["object"] => {}
+            Some(t) if t == "object" => {}
             _ => return Err(OutputSchemaError::NotObjectRoot),
         }
-        Self::ensure_control_flow_fields(&mut schema);
+
+        // Schemars 1 stores raw JSON. Validate the fields Drua reads before
+        // adding the control fields, keeping user definitions and references.
+        let properties = root
+            .entry("properties")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or(OutputSchemaError::InvalidProperties)?;
+        if properties
+            .values()
+            .any(|v| !v.is_object() && !v.is_boolean())
+        {
+            return Err(OutputSchemaError::InvalidProperties);
+        }
+        properties.entry("success").or_insert_with(|| {
+            serde_json::json!({
+                "type": "boolean",
+                "description": "Did the step achieve its goal?"
+            })
+        });
+        properties.entry("reason").or_insert_with(|| serde_json::json!({
+            "type": "string",
+            "description": "Optional one-paragraph meta-explanation of the outcome — typically used on failure to cite evidence."
+        }));
+
+        // Keep the sorted, deduplicated required list used by saved workflows.
+        let mut required: BTreeSet<String> = match root.remove("required") {
+            Some(value) => {
+                serde_json::from_value(value).map_err(|_| OutputSchemaError::InvalidRequired)?
+            }
+            None => BTreeSet::new(),
+        };
+        required.insert("success".into());
+        root.insert("required".into(), serde_json::json!(required));
         Ok(Self(schema))
     }
 
-    /// Injects `success` (boolean, required) and `reason` (string,
-    /// optional) when missing. These fields drive workflow run-state
-    /// classification — without them the executor cannot distinguish
-    /// step success from failure (memo `019e019e`).
-    fn ensure_control_flow_fields(schema: &mut RootSchema) {
-        let obj = schema.schema.object.get_or_insert_with(Default::default);
-
-        if !obj.properties.contains_key("success") {
-            let prop: Schema = serde_json::from_value(serde_json::json!({
-                "type": "boolean",
-                "description": "Did the step achieve its goal?"
-            }))
-            .expect("static schema is valid");
-            obj.properties.insert("success".to_string(), prop);
-        }
-        obj.required.insert("success".to_string());
-
-        if !obj.properties.contains_key("reason") {
-            let prop: Schema = serde_json::from_value(serde_json::json!({
-                "type": "string",
-                "description": "Optional one-paragraph meta-explanation of the outcome — typically used on failure to cite evidence."
-            }))
-            .expect("static schema is valid");
-            obj.properties.insert("reason".to_string(), prop);
-        }
-    }
-
-    pub fn into_root_schema(self) -> RootSchema {
+    pub fn into_root_schema(self) -> Schema {
         self.0
     }
 
-    pub fn root_schema(&self) -> &RootSchema {
+    pub fn root_schema(&self) -> &Schema {
         &self.0
     }
 
@@ -94,11 +135,15 @@ impl OutputSchema {
     /// `schema.required`.
     pub fn validate(&self, value: &serde_json::Value) -> Result<(), OutputValidationError> {
         let obj = value.as_object().ok_or(OutputValidationError::NotObject)?;
-        if let Some(object) = self.0.schema.object.as_ref() {
-            for required in &object.required {
-                if !obj.contains_key(required) {
-                    return Err(OutputValidationError::MissingRequired(required.clone()));
-                }
+        let required = self
+            .0
+            .get("required")
+            .and_then(|v| v.as_array())
+            .expect("OutputSchema::normalize always sets required");
+        for field in required {
+            let name = field.as_str().expect("validated field name");
+            if !obj.contains_key(name) {
+                return Err(OutputValidationError::MissingRequired(name.to_string()));
             }
         }
         Ok(())
@@ -110,7 +155,7 @@ mod output_schema_validation_tests {
     use super::*;
 
     fn schema(json: serde_json::Value) -> OutputSchema {
-        let root: RootSchema = serde_json::from_value(json).unwrap();
+        let root: Schema = serde_json::from_value(json).unwrap();
         OutputSchema::new(root).unwrap()
     }
 
@@ -126,6 +171,74 @@ mod output_schema_validation_tests {
         }));
         let value = serde_json::json!({ "a": "hi", "b": true, "success": true });
         s.validate(&value).unwrap();
+    }
+
+    #[test]
+    fn saved_schema_preserves_references_and_control_fields() {
+        let stored = serde_json::json!({
+            "type": ["object"],
+            "properties": {
+                "result": { "$ref": "#/definitions/Result" },
+                "success": { "type": "boolean", "description": "Job completed" },
+                "reason": { "type": "string", "description": "Job outcome" }
+            },
+            "required": ["result", "success"],
+            "definitions": { "Result": { "type": "string" } },
+            "additionalProperties": false
+        });
+        let schema: OutputSchema = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&schema).unwrap(), stored);
+        assert_eq!(
+            schema.validate(&serde_json::json!({"success": true})),
+            Err(OutputValidationError::MissingRequired("result".into()))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_workflow_schema_fields() {
+        for invalid in [
+            serde_json::json!({"type":"object", "properties":[]}),
+            serde_json::json!({"type":"object", "properties":{"field":42}}),
+            serde_json::json!({"type":"object", "required":"success"}),
+            serde_json::json!({"type":"object", "required":[null]}),
+            serde_json::json!({"type":["object","null"]}),
+        ] {
+            assert!(serde_json::from_value::<OutputSchema>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_nested_schemas_on_input() {
+        for invalid in [
+            serde_json::json!({"type":"object","properties":{"quantity":{"type":"int"}}}),
+            serde_json::json!({"type":"object","properties":{"data":{"required":"id"}}}),
+            serde_json::json!({"type":"object","properties":{"data":{"properties":{"id":5}}}}),
+            serde_json::json!({"type":"object","properties":{"values":{"type":"array","items":42}}}),
+            serde_json::json!({"type":"object","additionalProperties":"false"}),
+        ] {
+            assert!(
+                serde_json::from_value::<OutputSchema>(invalid.clone()).is_err(),
+                "accepted {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn replay_keeps_historical_schemas_that_predate_draft_7_validation() {
+        // The old typed parser allowed empty unions, which Draft 7 rejects.
+        let legacy = serde_json::json!({"type":"object","properties":{"answer":{"anyOf":[]}}});
+        assert!(serde_json::from_value::<OutputSchema>(legacy.clone()).is_err());
+        for saved in [
+            serde_json::json!({"type":"agent_step","name":"test","skill":"check","output_schema":legacy}),
+            serde_json::json!({"type":"script_step","name":"test","script":"check","output_schema":legacy}),
+        ] {
+            let step: WorkflowStepDef = serde_json::from_value(saved).unwrap();
+            let schema = step.output_schema().unwrap().root_schema().as_value();
+            assert_eq!(
+                schema["properties"]["answer"],
+                legacy["properties"]["answer"]
+            );
+        }
     }
 
     #[test]
@@ -159,7 +272,7 @@ mod output_schema_validation_tests {
 
 impl<'de> Deserialize<'de> for OutputSchema {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let schema = RootSchema::deserialize(deserializer)?;
+        let schema = Schema::deserialize(deserializer)?;
         OutputSchema::new(schema).map_err(serde::de::Error::custom)
     }
 }
@@ -297,7 +410,10 @@ pub enum WorkflowStepDef {
         /// to keep the [`WorkflowStepDef`] enum's `AgentStep` and
         /// `ToolStep` variants close in size (clippy
         /// `large_enum_variant`).
-        #[serde(default = "default_output_schema_boxed")]
+        #[serde(
+            default = "default_output_schema_boxed",
+            deserialize_with = "OutputSchema::deserialize_stored"
+        )]
         output_schema: Box<OutputSchema>,
         /// Bare CEL boolean expression evaluated against the same
         /// `(trigger, steps, run)` context as `${{ … }}` substitution.
@@ -368,7 +484,10 @@ pub enum WorkflowStepDef {
         timeout_seconds: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_tool_calls: Option<usize>,
-        #[serde(default = "default_output_schema_boxed")]
+        #[serde(
+            default = "default_output_schema_boxed",
+            deserialize_with = "OutputSchema::deserialize_stored"
+        )]
         output_schema: Box<OutputSchema>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         condition: Option<String>,
@@ -468,7 +587,7 @@ fn default_output_schema_boxed() -> Box<OutputSchema> {
 /// `{success, output}`; `reason` is optional and used on failure to
 /// cite evidence. `output` carries the step's actual deliverable.
 pub fn default_output_schema() -> OutputSchema {
-    let value = serde_json::json!({
+    let schema = schemars::json_schema!({
         "type": "object",
         "required": ["success", "output"],
         "properties": {
@@ -486,8 +605,6 @@ pub fn default_output_schema() -> OutputSchema {
             }
         }
     });
-    let schema: RootSchema =
-        serde_json::from_value(value).expect("default schema is valid JSON Schema");
     OutputSchema::new(schema).expect("default schema has type=object root")
 }
 
@@ -608,7 +725,7 @@ mod tests {
 
     #[test]
     fn output_schema_new_accepts_object_root() {
-        let schema: RootSchema = serde_json::from_value(serde_json::json!({
+        let schema: Schema = serde_json::from_value(serde_json::json!({
             "type": "object",
             "required": ["x"],
         }))
@@ -618,7 +735,7 @@ mod tests {
 
     #[test]
     fn output_schema_new_rejects_array_root() {
-        let schema: RootSchema =
+        let schema: Schema =
             serde_json::from_value(serde_json::json!({ "type": "array" })).unwrap();
         assert_eq!(
             OutputSchema::new(schema),
@@ -628,7 +745,7 @@ mod tests {
 
     #[test]
     fn output_schema_new_rejects_one_of_root() {
-        let schema: RootSchema = serde_json::from_value(serde_json::json!({
+        let schema: Schema = serde_json::from_value(serde_json::json!({
             "oneOf": [
                 { "type": "object" },
                 { "type": "object" }

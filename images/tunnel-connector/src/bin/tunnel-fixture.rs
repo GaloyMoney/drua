@@ -2,7 +2,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::Parser;
 use ed25519_dalek::{pkcs8::DecodePrivateKey, Signer, SigningKey};
 use futures::{SinkExt, StreamExt};
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde::{Deserialize, Serialize};
 use tokio_tungstenite::tungstenite;
 
@@ -210,7 +210,7 @@ fn handle_text(deployment_id: &str, server_url: &str, text: &str) -> anyhow::Res
                 .and_then(|m| m.get("probe"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let result = CallToolResult::success(vec![Content::text(format!(
+            let result = CallToolResult::success(vec![ContentBlock::text(format!(
                 "deployment={deployment_id};probe={probe};served_by={server_url}"
             ))]);
             Ok(TunnelMessage::CallToolResult {

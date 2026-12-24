@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde_json::json;
 
 use drua_core::audit::{Audit, AuditEntry, AuditLogQuery};
@@ -72,7 +72,7 @@ impl SearchableToolSet for StubSet {
         }
         let payload = json!({ "items": [{ "id": 1 }, { "id": 2 }] });
         let text = serde_json::to_string(&payload).unwrap();
-        let mut ctr = CallToolResult::success(vec![Content::text(text)]);
+        let mut ctr = CallToolResult::success(vec![ContentBlock::text(text)]);
         ctr.structured_content = Some(payload);
         Ok(ctr)
     }

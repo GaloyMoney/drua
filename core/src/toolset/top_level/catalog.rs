@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 use drua_tool_caching::ToolCaching;
 use serde_json::json;
 
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 
 use crate::audit::Audit;
 use crate::auth::AuthSubject;
@@ -207,15 +207,8 @@ struct DescribeToolOutput {
     description: String,
     #[schemars(schema_with = "crate::toolset::any_json_schema")]
     input_schema: serde_json::Value,
-    // `#[schemars(default)]` is required, not redundant with `Option`: when
-    // `schema_with` overrides a field's type schema, schemars 0.8 loses track
-    // of the `Option` and marks the field `required`. Strict MCP clients
-    // (pi ships @modelcontextprotocol/sdk 1.29.0) validate `structuredContent`
-    // against this schema and reject responses missing a `required` field —
-    // which is why `describe_tool` failed for every tool that has no upstream
-    // `output_schema`. `schemars(default)` restores the not-required semantics
-    // while `schema_with` keeps the field an any-schema object (not a boolean
-    // schema, which strict clients also reject).
+    // Keep this field optional even with a custom schema. Strict MCP clients
+    // validate structuredContent when a tool omits its output schema.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(default)]
     #[schemars(schema_with = "crate::toolset::any_json_schema")]
@@ -285,7 +278,7 @@ impl TopLevelTool for SearchCatalog {
         };
         let out = Self::build_output(&results, full);
         let structured = serde_json::to_value(&out).expect("SearchToolsOutput serialization");
-        let mut result = CallToolResult::success(vec![Content::text(text)]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
         result.structured_content = Some(structured);
         Ok(result)
     }
@@ -416,11 +409,11 @@ impl TopLevelTool for DescribeCatalogTool {
                 };
                 let structured =
                     serde_json::to_value(&out).expect("DescribeToolOutput serialization");
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(structured);
                 Ok(result)
             }
-            None => Ok(CallToolResult::error(vec![Content::text(format!(
+            None => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "Tool not found: {tool_name}"
             ))])),
         }
@@ -1190,7 +1183,7 @@ mod tests {
     #[test]
     fn envelope_mistake_passthrough_on_success() {
         let ok: Result<CallToolResult, ToolSetsError> =
-            Ok(CallToolResult::success(vec![Content::text("ok")]));
+            Ok(CallToolResult::success(vec![ContentBlock::text("ok")]));
         let out = annotate_envelope_mistake(ok, "x", &["stray".to_string()]);
         assert!(out.is_ok());
     }
@@ -1264,7 +1257,7 @@ mod tests {
             _subject: &AuthSubject,
             _arguments: Option<JsonObject>,
         ) -> Result<CallToolResult, ToolSetsError> {
-            Ok(CallToolResult::success(vec![Content::text(format!(
+            Ok(CallToolResult::success(vec![ContentBlock::text(format!(
                 "ran {}",
                 self.name
             ))]))
@@ -1450,7 +1443,7 @@ mod tests {
             arguments: Option<JsonObject>,
         ) -> Result<CallToolResult, ToolSetsError> {
             let echo = serde_json::to_string(&arguments.unwrap_or_default()).unwrap();
-            Ok(CallToolResult::success(vec![Content::text(echo)]))
+            Ok(CallToolResult::success(vec![ContentBlock::text(echo)]))
         }
     }
 
@@ -1547,8 +1540,7 @@ mod tests {
     /// output schema (the common case). It MUST NOT appear in the schema's
     /// `required`, or strict MCP clients reject the `structuredContent` of
     /// every such describe_tool call with "data must have required property
-    /// 'output_schema'". `schema_with` on an `Option` field defeats schemars
-    /// 0.8's Option-detection, so `#[schemars(default)]` restores it.
+    /// 'output_schema'".
     #[test]
     fn describe_output_schema_does_not_require_output_schema_field() {
         let required = DESCRIBE_OUTPUT_SCHEMA

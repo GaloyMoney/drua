@@ -44,8 +44,11 @@ pub enum AgentEvent {
         /// `None` for user-owned agents and project leads. The
         /// `submit_output` tool reads this from the agent at call time
         /// to validate the model's args. Boxed to keep the enum
-        /// variant size bounded — `RootSchema` is ~300 bytes.
-        #[serde(default)]
+        /// variant size bounded.
+        #[serde(
+            default,
+            deserialize_with = "OutputSchema::deserialize_stored_optional"
+        )]
         output_schema: Option<Box<OutputSchema>>,
         #[serde(default)]
         space_writes_mode: Option<SpaceWritesMode>,
@@ -345,6 +348,21 @@ mod tests {
         }
         let new = builder.build().unwrap();
         Agent::try_from_events(new.into_events()).unwrap()
+    }
+
+    #[test]
+    fn replays_agent_created_with_legacy_output_schema() {
+        let saved = serde_json::json!({
+            "type":"initialized", "id":AgentId::new(), "project_id":ProjectId::new(),
+            "agent_role":"workflow_step_agent", "name":"test", "project_name":"project",
+            "authz_scopes":[],
+            "output_schema":{"type":"object","properties":{"answer":{"anyOf":[]}}}
+        });
+        let event: AgentEvent = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(event).unwrap()["output_schema"]["properties"]["answer"],
+            saved["output_schema"]["properties"]["answer"]
+        );
     }
 
     #[test]

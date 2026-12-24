@@ -13,7 +13,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 
 use crate::agent::session::message::SUBMIT_OUTPUT_TOOL_NAME;
 use crate::agent::Agents;
@@ -94,12 +94,12 @@ impl TopLevelTool for SubmitOutputTool {
         let args_value = serde_json::Value::Object(arguments.unwrap_or_default());
 
         if let Err(e) = schema.validate(&args_value) {
-            return Ok(CallToolResult::error(vec![Content::text(format!(
+            return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "submit_output args failed schema validation: {e}"
             ))]));
         }
 
-        let mut result = CallToolResult::success(vec![Content::text("output recorded")]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text("output recorded")]);
         result.structured_content = Some(args_value);
         Ok(result)
     }

@@ -21,7 +21,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::instance_client::ExecuteRequest;
 use serde::Deserialize;
 
@@ -143,7 +143,7 @@ impl Read {
                     READ_OUTPUT.success(content, &out)
                 })
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "sandbox /execute call failed: {e}"
             ))])),
         }

@@ -1,36 +1,18 @@
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde::Deserialize;
 use zenduty_client::{IncidentStatus, ListIncidentsParams, ZendutyClient};
 
 use crate::auth::AuthSubject;
 
-use super::super::{SearchableToolSet, ToolSetEntry, ToolSetsError};
+use super::super::{schema_for, SearchableToolSet, ToolSetEntry, ToolSetsError};
 
 fn parse_params<T: serde::de::DeserializeOwned>(
     arguments: Option<JsonObject>,
 ) -> Result<T, ToolSetsError> {
     let value = serde_json::Value::Object(arguments.unwrap_or_default());
     serde_json::from_value(value).map_err(|e| ToolSetsError::InvalidArgument(e.to_string()))
-}
-
-fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        obj.insert(
-            "additionalProperties".into(),
-            serde_json::Value::Bool(false),
-        );
-    }
-    value
 }
 
 /// Incident status accepted on input. Names (canonical) or Zenduty's
@@ -475,7 +457,7 @@ impl SearchableToolSet for ZendutyToolSet {
                     .collect();
                 let out = serde_json::json!({ "notes": mapped });
                 let text = serde_json::to_string_pretty(&out).unwrap_or_default();
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(out);
                 Ok(result)
             }
@@ -490,7 +472,7 @@ impl SearchableToolSet for ZendutyToolSet {
                     "note_id": args.note_id,
                 });
                 let text = serde_json::to_string_pretty(&out).unwrap_or_default();
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(out);
                 Ok(result)
             }
@@ -584,7 +566,7 @@ fn tool_entry(
 fn typed_result<T: serde::Serialize>(value: &T) -> CallToolResult {
     let structured = serde_json::to_value(value).expect("serialization");
     let text = serde_json::to_string_pretty(&structured).unwrap_or_default();
-    let mut result = CallToolResult::success(vec![Content::text(text)]);
+    let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
     result.structured_content = Some(structured);
     result
 }

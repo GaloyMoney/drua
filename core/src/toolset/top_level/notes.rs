@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use serde::Deserialize;
 
 use crate::audit::Audit;
@@ -399,7 +399,7 @@ impl TopLevelTool for NotesTool {
         };
 
         let structured = serde_json::to_value(&out).expect("NotesOutput serialization");
-        let mut result = CallToolResult::success(vec![Content::text(text)]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
         result.structured_content = Some(structured);
         Ok(result)
     }

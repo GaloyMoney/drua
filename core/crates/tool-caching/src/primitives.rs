@@ -1,4 +1,4 @@
-use rmcp::model::{CallToolResult, Content};
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -106,7 +106,7 @@ impl ToolCallSummary {
         );
         obj.insert("result".to_string(), self.wire_result.clone());
         let structured = Value::Object(obj);
-        let mut result = CallToolResult::success(vec![Content::text(envelope)]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(envelope)]);
         result.structured_content = Some(structured.clone());
         (result, structured)
     }
@@ -142,7 +142,7 @@ impl ToolCallSummary {
                 return self.build_wire(invocation_id);
             }
         }
-        let mut result = CallToolResult::success(vec![Content::text(envelope)]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(envelope)]);
         result.structured_content = Some(root.clone());
         (result, root)
     }

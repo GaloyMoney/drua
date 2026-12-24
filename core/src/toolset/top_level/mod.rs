@@ -2,9 +2,10 @@
 
 use std::marker::PhantomData;
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 
 use super::error::ToolSetsError;
+use super::schema_for;
 
 /// Liberal deserialization helpers — agents sometimes send `"20"` instead of `20`.
 mod liberal {
@@ -76,29 +77,6 @@ pub(super) fn parse_params<T: serde::de::DeserializeOwned>(
     serde_json::from_value(value).map_err(|e| ToolSetsError::InvalidArgument(e.to_string()))
 }
 
-/// Draft-07, inlined sub-schemas, `additionalProperties: false` (avoids
-/// `#[serde(deny_unknown_fields)]` which conflicts with `#[serde(flatten)]`).
-/// `definitions` is **kept** so the compose TS generator can resolve `$ref`s
-/// for recursive shapes (schemars 0.8 falls back to `$ref` even with
-/// `inline_subschemas=true`).
-pub(super) fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        obj.insert(
-            "additionalProperties".into(),
-            serde_json::Value::Bool(false),
-        );
-    }
-    value
-}
-
 /// Pairs a tool's declared output schema with the type used to construct
 /// `CallToolResult.structured_content`, so both come from the same `T`.
 /// Eliminates the class of bugs where a hand-rolled schema drifts from
@@ -122,14 +100,14 @@ impl<T: serde::Serialize + schemars::JsonSchema> OutputSchema<T> {
 
     pub fn success(&self, text: impl Into<String>, value: &T) -> CallToolResult {
         let structured = serde_json::to_value(value).expect("structured output serialization");
-        let mut result = CallToolResult::success(vec![Content::text(text.into())]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(text.into())]);
         result.structured_content = Some(structured);
         result
     }
 
     pub fn error(&self, text: impl Into<String>, value: &T) -> CallToolResult {
         let structured = serde_json::to_value(value).expect("structured output serialization");
-        let mut result = CallToolResult::error(vec![Content::text(text.into())]);
+        let mut result = CallToolResult::error(vec![ContentBlock::text(text.into())]);
         result.structured_content = Some(structured);
         result
     }

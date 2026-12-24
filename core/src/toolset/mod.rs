@@ -30,32 +30,36 @@ use rmcp::model::{CallToolResult, JsonObject};
 use crate::audit::Audit;
 use crate::auth::AuthSubject;
 
-/// schemars 0.8 emits boolean `true` for `serde_json::Value` fields, which
-/// strict JSON-Schema validators (notably Claude Code's MCP client) reject
-/// inside `properties`. Use via `#[schemars(schema_with = "...")]` on a field
-/// whose runtime type is `serde_json::Value` and whose contents are arbitrary
-/// — emits the equivalent empty-object schema `{}`.
-pub(crate) fn any_json_schema(_: &mut schemars::gen::SchemaGenerator) -> schemars::schema::Schema {
-    schemars::schema::Schema::Object(Default::default())
+/// Use Draft 7 for tool clients and keep definitions so Compose can resolve
+/// recursive references even when other subschemas are inlined.
+fn inline_schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
+    let settings = schemars::generate::SchemaSettings::draft07().with(|s| {
+        s.inline_subschemas = true;
+        s.meta_schema = None;
+    });
+    let mut schema = settings.into_generator().into_root_schema_for::<T>();
+    schema.remove("title");
+    schema.to_value()
 }
 
-/// Companion to [`any_json_schema`] for `Vec<serde_json::Value>` fields —
-/// emits `{ "type": "array", "items": {} }` so the items schema is an
-/// object, not the boolean shorthand schemars defaults to.
-pub(crate) fn array_of_any_schema(
-    _: &mut schemars::gen::SchemaGenerator,
-) -> schemars::schema::Schema {
-    use schemars::schema::{ArrayValidation, InstanceType, Schema, SchemaObject, SingleOrVec};
-    Schema::Object(SchemaObject {
-        instance_type: Some(InstanceType::Array.into()),
-        array: Some(Box::new(ArrayValidation {
-            items: Some(SingleOrVec::Single(Box::new(Schema::Object(
-                Default::default(),
-            )))),
-            ..Default::default()
-        })),
-        ..Default::default()
-    })
+/// Only close the top-level tool object. Nested workflow items keep their
+/// own additionalProperties policy.
+fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
+    let mut schema = inline_schema_for::<T>();
+    if let Some(obj) = schema.as_object_mut() {
+        obj.insert("additionalProperties".into(), false.into());
+    }
+    schema
+}
+
+/// Strict MCP clients expect an object for arbitrary JSON, including
+/// array items, even though the boolean schema true is equivalent.
+pub(crate) fn any_json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({})
+}
+
+pub(crate) fn array_of_any_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "array", "items": {} })
 }
 
 // OpenAI strict-mode invariants: every key in `properties` must appear
@@ -876,8 +880,8 @@ impl ToolSets {
 fn fill_empty_result(name: &str, raw: CallToolResult) -> CallToolResult {
     let empty = raw.is_error != Some(true)
         && raw.structured_content.is_none()
-        && raw.content.iter().all(|c| match &c.raw {
-            rmcp::model::RawContent::Text(t) => t.text.is_empty(),
+        && raw.content.iter().all(|c| match c {
+            rmcp::model::ContentBlock::Text(t) => t.text.is_empty(),
             _ => false,
         });
     if !empty {
@@ -887,7 +891,7 @@ fn fill_empty_result(name: &str, raw: CallToolResult) -> CallToolResult {
         tool = name,
         "tool returned an empty result; substituting placeholder"
     );
-    CallToolResult::success(vec![rmcp::model::Content::text(format!(
+    CallToolResult::success(vec![rmcp::model::ContentBlock::text(format!(
         "(tool {name} returned no output)"
     ))])
 }
@@ -965,6 +969,31 @@ impl ToolSets {
 mod tests {
     use super::*;
     use rmcp::model::CallToolResult;
+
+    #[test]
+    fn tool_schemas_keep_recursive_references_resolvable() {
+        #[derive(serde::Serialize, schemars::JsonSchema)]
+        struct Tree {
+            root: Node,
+        }
+
+        #[derive(serde::Serialize, schemars::JsonSchema)]
+        struct Node {
+            children: Vec<Node>,
+        }
+
+        let schema = schema_for::<Tree>();
+        assert_eq!(schema["additionalProperties"], false);
+        assert!(schema.get("$schema").is_none());
+        assert!(schema.get("title").is_none());
+        let reference = schema["properties"]["root"]["properties"]["children"]["items"]["$ref"]
+            .as_str()
+            .expect("recursive node reference");
+        let path = reference
+            .strip_prefix("#/definitions/")
+            .expect("Draft 7 reference");
+        assert_eq!(schema["definitions"][path]["type"], "object");
+    }
 
     struct StubToolSet {
         name: String,
@@ -1477,13 +1506,13 @@ mod tests {
                 .as_ref()
                 .is_some_and(|a| a.contains_key("success"))
             {
-                Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                    "ok",
-                )]))
+                Ok(CallToolResult::success(vec![
+                    rmcp::model::ContentBlock::text("ok"),
+                ]))
             } else {
-                Ok(CallToolResult::error(vec![rmcp::model::Content::text(
-                    "missing required field `success`",
-                )]))
+                Ok(CallToolResult::error(vec![
+                    rmcp::model::ContentBlock::text("missing required field `success`"),
+                ]))
             }
         }
     }
@@ -1926,9 +1955,9 @@ mod tests {
             _subject: &AuthSubject,
             _arguments: Option<JsonObject>,
         ) -> Result<CallToolResult, ToolSetsError> {
-            Ok(CallToolResult::success(vec![rmcp::model::Content::text(
-                "",
-            )]))
+            Ok(CallToolResult::success(vec![
+                rmcp::model::ContentBlock::text(""),
+            ]))
         }
     }
 
@@ -1978,7 +2007,7 @@ mod tests {
     #[test]
     fn fill_empty_result_replaces_empty_success_content() {
         for empty in [
-            CallToolResult::success(vec![rmcp::model::Content::text("")]),
+            CallToolResult::success(vec![rmcp::model::ContentBlock::text("")]),
             CallToolResult::success(vec![]),
         ] {
             let filled = fill_empty_result("probe", empty);
@@ -1992,13 +2021,13 @@ mod tests {
 
     #[test]
     fn fill_empty_result_leaves_real_output_and_errors_alone() {
-        let ok = CallToolResult::success(vec![rmcp::model::Content::text("x")]);
+        let ok = CallToolResult::success(vec![rmcp::model::ContentBlock::text("x")]);
         assert_eq!(
             drua_tool_caching::extract_text(&fill_empty_result("p", ok)),
             "x"
         );
 
-        let err = CallToolResult::error(vec![rmcp::model::Content::text("")]);
+        let err = CallToolResult::error(vec![rmcp::model::ContentBlock::text("")]);
         let kept = fill_empty_result("p", err);
         assert_eq!(kept.is_error, Some(true));
         assert_eq!(drua_tool_caching::extract_text(&kept), "");
@@ -2016,7 +2045,7 @@ mod tests {
 
         let seed = EventContext::current().data();
         let outcome = async {
-            let err = CallToolResult::error(vec![rmcp::model::Content::text("boom")]);
+            let err = CallToolResult::error(vec![rmcp::model::ContentBlock::text("boom")]);
             record_result_outcome(&err);
             Audit::collect_context().and_then(|c| c.outcome)
         }
@@ -2028,7 +2057,7 @@ mod tests {
         }
 
         let outcome = async {
-            let ok = CallToolResult::success(vec![rmcp::model::Content::text("fine")]);
+            let ok = CallToolResult::success(vec![rmcp::model::ContentBlock::text("fine")]);
             record_result_outcome(&ok);
             Audit::collect_context().and_then(|c| c.outcome)
         }
