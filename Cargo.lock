@@ -5428,9 +5428,6 @@ name = "ruzstd"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
-dependencies = [
- "twox-hash",
-]
 
 [[package]]
 name = "ryu"
@@ -6520,12 +6517,10 @@ dependencies = [
 
 [[package]]
 name = "tiktoken"
-version = "5.1.1"
+version = "5.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35246b0490624a815ff67bac1407cbcde90838a2312d94565ab15fa883e57158"
+checksum = "d3ed4379d33cfd93a33576c04c63c4ac23e1eb8239f4e6ade07e3a5bc46d1a5a"
 dependencies = [
- "regex",
- "rustc-hash",
  "ruzstd",
  "tiktoken-vocab-openai",
 ]
@@ -7149,12 +7144,6 @@ dependencies = [
  "url",
  "uuid",
 ]
-
-[[package]]
-name = "twox-hash"
-version = "2.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ea3136b675547379c4bd395ca6b938e5ad3c3d20fad76e7fe85f9e0d011419c"
 
 [[package]]
 name = "typed-arena"
