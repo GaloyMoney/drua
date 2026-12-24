@@ -125,7 +125,8 @@ sha1 = "0.10"
 sha2 = "0.10"
 
 # Tokenization
-# 5.2 introduced u64::isolate_lowest_one, which is unstable on our pinned Rust 1.95.
+# Pinned for Rust 1.95, which lacked stable u64::isolate_lowest_one support for 5.2.
+# Rust 1.100 supports it. Keep the tokenization upgrade separate from the toolchain change.
 tiktoken = { version = "~5.1.1", default-features = false, features = ["vocab-cl100k_base"] }
 
 # Randomization

@@ -547,8 +547,6 @@ impl IntoEvents<WorkflowDefinitionEvent> for NewWorkflowDefinition {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
-
     use super::super::definition::default_output_schema;
     use super::*;
 

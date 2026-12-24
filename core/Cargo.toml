@@ -28,7 +28,7 @@ zenduty-client = { workspace = true }
 chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
 chrono-tz = "0.10"
 cron = "0.15"
-derive_builder = "0.20"
+derive_builder = { workspace = true }
 drua-git-proxy = { workspace = true }
 es-entity = { workspace = true }
 job = { workspace = true }
