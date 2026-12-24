@@ -34,6 +34,8 @@ pub enum OutputSchemaError {
     InvalidProperties,
     #[error("output_schema required must be an array of field names")]
     InvalidRequired,
+    #[error("output_schema is not a valid Draft 7 schema at `{0}`")]
+    InvalidSchema(String),
 }
 
 /// Defence-in-depth check on top of provider-side `strict: true`.
@@ -49,7 +51,33 @@ pub enum OutputValidationError {
 }
 
 impl OutputSchema {
-    pub fn new(mut schema: Schema) -> Result<Self, OutputSchemaError> {
+    pub fn new(schema: Schema) -> Result<Self, OutputSchemaError> {
+        let schema = Self::normalize(schema)?;
+        // Validate the schema itself without resolving user-provided references.
+        jsonschema::draft7::meta::validate(schema.0.as_value())
+            .map_err(|error| OutputSchemaError::InvalidSchema(error.instance_path().to_string()))?;
+        Ok(schema)
+    }
+
+    // Replay must still accept schemas saved by older versions. New MCP and
+    // YAML inputs go through Self::new, including nested schema validation.
+    fn deserialize_stored<'de, D: Deserializer<'de>>(de: D) -> Result<Box<Self>, D::Error> {
+        Self::normalize(Schema::deserialize(de)?)
+            .map(Box::new)
+            .map_err(serde::de::Error::custom)
+    }
+
+    pub(crate) fn deserialize_stored_optional<'de, D: Deserializer<'de>>(
+        de: D,
+    ) -> Result<Option<Box<Self>>, D::Error> {
+        Option::<Schema>::deserialize(de)?
+            .map(Self::normalize)
+            .transpose()
+            .map(|schema| schema.map(Box::new))
+            .map_err(serde::de::Error::custom)
+    }
+
+    fn normalize(mut schema: Schema) -> Result<Self, OutputSchemaError> {
         let root = schema
             .as_object_mut()
             .ok_or(OutputSchemaError::NotObjectRoot)?;
@@ -111,7 +139,7 @@ impl OutputSchema {
             .0
             .get("required")
             .and_then(|v| v.as_array())
-            .expect("OutputSchema::new always sets required");
+            .expect("OutputSchema::normalize always sets required");
         for field in required {
             let name = field.as_str().expect("validated field name");
             if !obj.contains_key(name) {
@@ -176,6 +204,40 @@ mod output_schema_validation_tests {
             serde_json::json!({"type":["object","null"]}),
         ] {
             assert!(serde_json::from_value::<OutputSchema>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_nested_schemas_on_input() {
+        for invalid in [
+            serde_json::json!({"type":"object","properties":{"quantity":{"type":"int"}}}),
+            serde_json::json!({"type":"object","properties":{"data":{"required":"id"}}}),
+            serde_json::json!({"type":"object","properties":{"data":{"properties":{"id":5}}}}),
+            serde_json::json!({"type":"object","properties":{"values":{"type":"array","items":42}}}),
+            serde_json::json!({"type":"object","additionalProperties":"false"}),
+        ] {
+            assert!(
+                serde_json::from_value::<OutputSchema>(invalid.clone()).is_err(),
+                "accepted {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn replay_keeps_historical_schemas_that_predate_draft_7_validation() {
+        // The old typed parser allowed empty unions, which Draft 7 rejects.
+        let legacy = serde_json::json!({"type":"object","properties":{"answer":{"anyOf":[]}}});
+        assert!(serde_json::from_value::<OutputSchema>(legacy.clone()).is_err());
+        for saved in [
+            serde_json::json!({"type":"agent_step","name":"test","skill":"check","output_schema":legacy}),
+            serde_json::json!({"type":"script_step","name":"test","script":"check","output_schema":legacy}),
+        ] {
+            let step: WorkflowStepDef = serde_json::from_value(saved).unwrap();
+            let schema = step.output_schema().unwrap().root_schema().as_value();
+            assert_eq!(
+                schema["properties"]["answer"],
+                legacy["properties"]["answer"]
+            );
         }
     }
 
@@ -348,7 +410,10 @@ pub enum WorkflowStepDef {
         /// to keep the [`WorkflowStepDef`] enum's `AgentStep` and
         /// `ToolStep` variants close in size (clippy
         /// `large_enum_variant`).
-        #[serde(default = "default_output_schema_boxed")]
+        #[serde(
+            default = "default_output_schema_boxed",
+            deserialize_with = "OutputSchema::deserialize_stored"
+        )]
         output_schema: Box<OutputSchema>,
         /// Bare CEL boolean expression evaluated against the same
         /// `(trigger, steps, run)` context as `${{ … }}` substitution.
@@ -419,7 +484,10 @@ pub enum WorkflowStepDef {
         timeout_seconds: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_tool_calls: Option<usize>,
-        #[serde(default = "default_output_schema_boxed")]
+        #[serde(
+            default = "default_output_schema_boxed",
+            deserialize_with = "OutputSchema::deserialize_stored"
+        )]
         output_schema: Box<OutputSchema>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         condition: Option<String>,
