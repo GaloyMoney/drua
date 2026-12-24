@@ -9,6 +9,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Changeset",
+    id(source = caller),
     columns(
         project_id(ty = "Option<ProjectId>", list_for(by(created_at))),
         status(

@@ -2,6 +2,7 @@ use sqlx::PgPool;
 
 use es_entity::*;
 
+use crate::pagination::PageExt as _;
 use crate::primitives::*;
 
 use super::entity::*;
@@ -9,6 +10,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Project",
+    id(source = caller),
     columns(name(ty = "String", list_by)),
     delete = "soft_without_queries"
 )]
@@ -22,7 +24,7 @@ impl ProjectRepo {
         Self { pool: pool.clone() }
     }
 
-    pub async fn list_all(&self) -> Result<Vec<Project>, ProjectQueryError> {
+    pub async fn list_all(&self) -> Result<Vec<Project>, es_entity::RepoFault> {
         const PAGE_SIZE: usize = 100;
         let mut all = Vec::new();
         let mut query = PaginatedQueryArgs {
@@ -31,27 +33,17 @@ impl ProjectRepo {
         };
 
         loop {
-            let mut result = self
+            let result = self
                 .list_by_created_at(query, ListDirection::Descending)
                 .await?;
-            // `into_next_query` needs `entities.len()` intact, so read
-            // pagination fields before draining `entities` below.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
+            let (entities, next) = result.into_parts();
             all.extend(
-                result
-                    .entities
-                    .drain(..)
+                entities
+                    .into_iter()
                     .filter(|project| !project.is_archived()),
             );
-            if !has_next_page {
-                break;
-            }
-            query = PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let Some(next) = next else { break };
+            query = next;
         }
 
         Ok(all)

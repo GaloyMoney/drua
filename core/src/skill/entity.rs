@@ -44,20 +44,15 @@ pub enum SkillEvent {
     PathChanged { path: String },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Skill {
     pub id: SkillId,
-    #[builder(default)]
     pub project_id: Option<ProjectId>,
-    #[builder(default)]
     pub project_name: Option<String>,
     /// `Some(s)` when this skill belongs to a space rather than a project.
     /// Mutually exclusive with `project_id` (DB CHECK constraint).
-    #[builder(default)]
     pub space_id: Option<SpaceId>,
     /// Denormalised space slug — `Some` exactly when `space_id` is `Some`.
-    #[builder(default)]
     pub space_slug: Option<String>,
     pub name: String,
     pub description: String,
@@ -449,7 +444,7 @@ mod tests {
 
 impl TryFromEvents<SkillEvent> for Skill {
     fn try_from_events(events: EntityEvents<SkillEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = SkillBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -464,12 +459,12 @@ impl TryFromEvents<SkillEvent> for Skill {
                     body,
                     path,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
-                        .project_id(*project_id)
-                        .project_name(project_name.clone())
-                        .space_id(*space_id)
-                        .space_slug(space_slug.clone())
+                        .maybe_project_id(*project_id)
+                        .maybe_project_name(project_name.clone())
+                        .maybe_space_id(*space_id)
+                        .maybe_space_slug(space_slug.clone())
                         .name(name.clone())
                         .description(description.clone())
                         .body(body.clone())
@@ -483,22 +478,22 @@ impl TryFromEvents<SkillEvent> for Skill {
                     ..
                 } => {
                     if let Some(name) = name {
-                        builder = builder.name(name.clone());
+                        builder.name(name.clone());
                     }
                     if let Some(description) = description {
-                        builder = builder.description(description.clone());
+                        builder.description(description.clone());
                     }
                     if let Some(body) = body {
-                        builder = builder.body(body.clone());
+                        builder.body(body.clone());
                     }
                 }
                 SkillEvent::PathChanged { path } => {
-                    builder = builder.path(path.clone());
+                    builder.path(path.clone());
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -562,8 +557,13 @@ impl NewSkillBuilder {
 }
 
 impl IntoEvents<SkillEvent> for NewSkill {
-    fn into_events(self) -> EntityEvents<SkillEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<SkillEvent, FromCaller>,
+    ) -> EntityEvents<SkillEvent> {
+        builder.initial_events(
             self.id,
             [SkillEvent::Initialized {
                 id: self.id,

@@ -54,20 +54,15 @@ pub enum NoteEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Note {
     pub id: NoteId,
-    #[builder(default)]
     pub(crate) project_id: Option<ProjectId>,
-    #[builder(default)]
     pub(crate) project_name: Option<String>,
     /// `Some(s)` when this note belongs to a space rather than a project.
     /// Mutually exclusive with `project_id` (DB CHECK constraint).
-    #[builder(default)]
     pub(crate) space_id: Option<SpaceId>,
     /// Denormalised space slug — `Some` exactly when `space_id` is `Some`.
-    #[builder(default)]
     pub(crate) space_slug: Option<String>,
     pub(crate) title: String,
     pub(crate) content: String,
@@ -272,7 +267,7 @@ impl std::fmt::Display for Note {
 
 impl TryFromEvents<NoteEvent> for Note {
     fn try_from_events(events: EntityEvents<NoteEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = NoteBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -288,12 +283,12 @@ impl TryFromEvents<NoteEvent> for Note {
                     path,
                     pinned,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
-                        .project_id(*project_id)
-                        .project_name(project_name.clone())
-                        .space_id(*space_id)
-                        .space_slug(space_slug.clone())
+                        .maybe_project_id(*project_id)
+                        .maybe_project_name(project_name.clone())
+                        .maybe_space_id(*space_id)
+                        .maybe_space_slug(space_slug.clone())
                         .title(title.clone())
                         .content(content.clone())
                         .tags(tags.clone())
@@ -305,24 +300,24 @@ impl TryFromEvents<NoteEvent> for Note {
                     content,
                     tags,
                 } => {
-                    builder = builder
+                    builder
                         .title(title.clone())
                         .content(content.clone())
                         .tags(tags.clone());
                 }
                 NoteEvent::Pinned {} => {
-                    builder = builder.pinned(true);
+                    builder.pinned(true);
                 }
                 NoteEvent::Unpinned {} => {
-                    builder = builder.pinned(false);
+                    builder.pinned(false);
                 }
                 NoteEvent::PathChanged { path } => {
-                    builder = builder.path(path.clone());
+                    builder.path(path.clone());
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -382,8 +377,13 @@ impl NewNoteBuilder {
 }
 
 impl IntoEvents<NoteEvent> for NewNote {
-    fn into_events(self) -> EntityEvents<NoteEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<NoteEvent, FromCaller>,
+    ) -> EntityEvents<NoteEvent> {
+        builder.initial_events(
             self.id,
             [NoteEvent::Initialized {
                 id: self.id,
@@ -403,7 +403,7 @@ impl IntoEvents<NoteEvent> for NewNote {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
 
     use drua_library::GitFileHash;
 
@@ -424,7 +424,7 @@ mod tests {
             .build()
             .unwrap();
 
-        Note::try_from_events(new.into_events()).unwrap()
+        Note::hydrate_from_new(new).unwrap()
     }
 
     #[test]

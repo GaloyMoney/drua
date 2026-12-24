@@ -168,32 +168,29 @@ pub struct MaskedToolResult {
     pub replacement: ToolResultInput,
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct AgentSession {
     pub id: AgentSessionId,
     pub agent_id: AgentId,
     pub(super) agent_role: AgentRole,
 
-    #[builder(default)]
     current_main_thread: Option<SessionThreadId>,
 
-    #[builder(default)]
     pub(super) chain_override: Option<llm::ModelChain>,
     model_chain: ModelChain,
 
-    #[builder(default)]
+    #[es_entity(default)]
     compaction_config: CompactionConfig,
 
-    #[builder(default)]
+    #[es_entity(default)]
     breaker_config: BreakerConfig,
-    #[builder(default)]
+    #[es_entity(default)]
     chain_advance: usize,
 
     events: EntityEvents<AgentSessionEvent>,
 
     #[es_entity(nested)]
-    #[builder(default)]
+    #[es_entity(default)]
     pub(super) threads: Nested<SessionThread>,
 }
 
@@ -1690,7 +1687,7 @@ impl TryFromEvents<AgentSessionEvent> for AgentSession {
     fn try_from_events(
         events: EntityEvents<AgentSessionEvent>,
     ) -> Result<Self, EntityHydrationError> {
-        let mut builder = AgentSessionBuilder::default();
+        let mut builder = Self::hydrator();
         let mut advance = 0usize;
 
         for event in events.iter_all() {
@@ -1705,18 +1702,18 @@ impl TryFromEvents<AgentSessionEvent> for AgentSession {
                     breaker_config,
                     ..
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .agent_id(*agent_id)
                         .agent_role(*agent_role)
-                        .chain_override(chain_override.clone())
+                        .maybe_chain_override(chain_override.clone())
                         .model_chain(model_chain.clone())
                         .compaction_config(compaction_config.clone())
                         .breaker_config(breaker_config.clone());
                     advance = 0;
                 }
                 AgentSessionEvent::ThreadStarted { thread_id, .. } => {
-                    builder = builder.current_main_thread(Some(*thread_id));
+                    builder.maybe_current_main_thread(Some(*thread_id));
                 }
                 AgentSessionEvent::UserInputAdded { .. } => {}
                 AgentSessionEvent::SandboxNotificationAdded { .. } => {}
@@ -1733,8 +1730,8 @@ impl TryFromEvents<AgentSessionEvent> for AgentSession {
                     chain_override,
                     model_chain,
                 } => {
-                    builder = builder
-                        .chain_override(chain_override.clone())
+                    builder
+                        .maybe_chain_override(chain_override.clone())
                         .model_chain(model_chain.clone());
                     advance = 0;
                 }
@@ -1745,7 +1742,8 @@ impl TryFromEvents<AgentSessionEvent> for AgentSession {
             }
         }
 
-        builder.chain_advance(advance).events(events).build()
+        builder.chain_advance(advance);
+        builder.build(events)
     }
 }
 
@@ -1775,8 +1773,13 @@ impl NewAgentSession {
 }
 
 impl IntoEvents<AgentSessionEvent> for NewAgentSession {
-    fn into_events(self) -> EntityEvents<AgentSessionEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<AgentSessionEvent, FromCaller>,
+    ) -> EntityEvents<AgentSessionEvent> {
+        builder.initial_events(
             self.id,
             [AgentSessionEvent::Initialized {
                 id: self.id,
@@ -1797,6 +1800,7 @@ impl IntoEvents<AgentSessionEvent> for NewAgentSession {
 mod tests {
     use crate::agent::config::ModelDefaults;
     use crate::primitives::UserId;
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
 
     use super::*;
 
@@ -1822,7 +1826,7 @@ mod tests {
             .tool_defs(vec![])
             .build()
             .expect("NewAgentSession build");
-        AgentSession::try_from_events(new.into_events()).expect("hydrate")
+        AgentSession::hydrate_from_new(new).expect("hydrate")
     }
 
     fn hydrate_threads(session: &mut AgentSession) {
@@ -1830,7 +1834,7 @@ mod tests {
             .threads
             .new_entities_mut()
             .drain(..)
-            .map(|new| SessionThread::try_from_events(new.into_events()).expect("hydrate thread"))
+            .map(|new| SessionThread::hydrate_from_new(new).expect("hydrate thread"))
             .collect::<Vec<_>>();
         session.threads.load(new_threads);
     }
@@ -1883,7 +1887,7 @@ mod tests {
             .tool_defs(vec![])
             .build()
             .expect("NewAgentSession build");
-        AgentSession::try_from_events(new.into_events()).expect("hydrate")
+        AgentSession::hydrate_from_new(new).expect("hydrate")
     }
 
     fn drive_breaker_turn(
@@ -3923,7 +3927,7 @@ mod tests {
             }])
             .build()
             .expect("NewAgentSession build");
-        AgentSession::try_from_events(new.into_events()).expect("hydrate")
+        AgentSession::hydrate_from_new(new).expect("hydrate")
     }
 
     /// Helper: drive session through a complete tool-use turn (user → prompt →

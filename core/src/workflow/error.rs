@@ -4,32 +4,21 @@ use crate::agent::error::AgentError;
 use crate::auth::error::AuthorizationError;
 use crate::sandbox::SandboxError;
 
-use super::repo::{
-    WorkflowDefinitionCreateError, WorkflowDefinitionFindError, WorkflowDefinitionModifyError,
-    WorkflowDefinitionQueryError,
-};
-use super::run::repo::{
-    WorkflowRunCreateError, WorkflowRunFindError, WorkflowRunModifyError, WorkflowRunQueryError,
-};
+use super::repo::WorkflowDefinitionConstraintViolation;
+use super::run::repo::WorkflowRunConstraintViolation;
 
 #[derive(Error, Debug)]
 pub enum WorkflowError {
-    #[error("WorkflowError - DefinitionCreate: {0}")]
-    DefinitionCreate(#[from] WorkflowDefinitionCreateError),
-    #[error("WorkflowError - DefinitionFind: {0}")]
-    DefinitionFind(#[from] WorkflowDefinitionFindError),
-    #[error("WorkflowError - DefinitionModify: {0}")]
-    DefinitionModify(#[from] WorkflowDefinitionModifyError),
-    #[error("WorkflowError - DefinitionQuery: {0}")]
-    DefinitionQuery(#[from] WorkflowDefinitionQueryError),
-    #[error("WorkflowError - RunCreate: {0}")]
-    RunCreate(#[from] WorkflowRunCreateError),
-    #[error("WorkflowError - RunFind: {0}")]
-    RunFind(#[from] WorkflowRunFindError),
-    #[error("WorkflowError - RunModify: {0}")]
-    RunModify(#[from] WorkflowRunModifyError),
-    #[error("WorkflowError - RunQuery: {0}")]
-    RunQuery(#[from] WorkflowRunQueryError),
+    #[error("Workflow run not found")]
+    RunNotFound,
+    #[error("Workflow definition not found")]
+    DefinitionNotFound,
+    #[error("WorkflowError - DefinitionWrite: {0}")]
+    DefinitionWrite(#[from] es_entity::RepoWriteError<WorkflowDefinitionConstraintViolation>),
+    #[error("WorkflowError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
+    #[error("WorkflowError - RunWrite: {0}")]
+    RunWrite(#[from] es_entity::RepoWriteError<WorkflowRunConstraintViolation>),
     #[error("WorkflowError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
     #[error("WorkflowError - BuildEntity: {0}")]

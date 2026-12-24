@@ -118,11 +118,19 @@ fn row_to_view(r: RawRequestRow) -> CodeAssistantRequestRow {
     }
 }
 
-const SELECT_COLS: &str = r#"SELECT
+macro_rules! select_requests {
+    ($order:literal) => {
+        concat!(
+            r#"SELECT
     id, tool_name, query, num_results, top_score, latency_ms,
     label_filter, language_filter, repo_filter, error, results,
     created_at
-FROM style_agent_request_log"#;
+FROM style_agent_request_log "#,
+            $order,
+            " LIMIT $1"
+        )
+    };
+}
 
 impl CodeAssistantLogs {
     pub fn new(pool: &sqlx::PgPool) -> Self {
@@ -134,8 +142,8 @@ impl CodeAssistantLogs {
         &self,
         limit: i64,
     ) -> Result<Vec<CodeAssistantRequestRow>, CodeAssistantLogsError> {
-        let q = format!("{SELECT_COLS} ORDER BY created_at DESC LIMIT $1");
-        let rows: Vec<RawRequestRow> = sqlx::query_as(&q).bind(limit).fetch_all(&self.pool).await?;
+        let q = select_requests!("ORDER BY created_at DESC");
+        let rows: Vec<RawRequestRow> = sqlx::query_as(q).bind(limit).fetch_all(&self.pool).await?;
         Ok(rows.into_iter().map(row_to_view).collect())
     }
 
@@ -144,9 +152,8 @@ impl CodeAssistantLogs {
         &self,
         limit: i64,
     ) -> Result<Vec<CodeAssistantRequestRow>, CodeAssistantLogsError> {
-        let q =
-            format!("{SELECT_COLS} ORDER BY COALESCE(top_score, 0) ASC, created_at DESC LIMIT $1");
-        let rows: Vec<RawRequestRow> = sqlx::query_as(&q).bind(limit).fetch_all(&self.pool).await?;
+        let q = select_requests!("ORDER BY COALESCE(top_score, 0) ASC, created_at DESC");
+        let rows: Vec<RawRequestRow> = sqlx::query_as(q).bind(limit).fetch_all(&self.pool).await?;
         Ok(rows.into_iter().map(row_to_view).collect())
     }
 

@@ -4,6 +4,7 @@ pub mod file;
 pub mod importer;
 pub(crate) mod repo;
 
+use crate::pagination::PageExt as _;
 use file::slugify;
 pub use file::{default_skill_path, name_from_filename, parse_skill_markdown, ParsedSkill};
 pub use importer::SkillsImporter;
@@ -289,7 +290,7 @@ impl Skills {
                 es_entity::ListDirection::Ascending,
             )
             .await?;
-        let candidates = result.entities;
+        let candidates = result.into_entities();
         let mounted_space_ids = self.mounted_space_ids_for(project_id).await;
 
         let best = candidates
@@ -360,7 +361,7 @@ impl Skills {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     /// Project-scoped + global, with auth check. Returns DB-backed
@@ -452,7 +453,7 @@ impl Skills {
                     continue;
                 }
             };
-            for s in res.entities {
+            for s in res.into_entities() {
                 let space_slug = s.space_slug.clone().unwrap_or_default();
                 space_tier.push(ScopedSkill {
                     name: s.name,
@@ -582,7 +583,7 @@ impl Skills {
         // ones — those are reachable only via mounted spaces and are
         // resolved separately in `skills_context_for_scope`.
         let global_skills: Vec<Skill> = global_result
-            .entities
+            .into_entities()
             .into_iter()
             .filter(|s| s.space_id.is_none())
             .collect();
@@ -590,7 +591,7 @@ impl Skills {
         // Project first, dedup by name; project wins over global.
         let mut seen_names = std::collections::HashSet::new();
         let mut merged = Vec::new();
-        for skill in ws_result.entities {
+        for skill in ws_result.into_entities() {
             seen_names.insert(skill.name.clone());
             merged.push(skill);
         }

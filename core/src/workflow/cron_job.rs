@@ -65,9 +65,9 @@ impl JobInitializer for TriggerCronJobInitializer {
         &self,
         job: &Job,
         spawner: JobSpawner<Self::Config>,
-    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error>> {
+    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error + Send + Sync>> {
         let config: TriggerCronConfig = job.config()?;
-        Ok(Box::new(TriggerCronRunner {
+        Ok(drua_library::bounded_runner(TriggerCronRunner {
             definitions: self.definitions.clone(),
             runs: self.runs.clone(),
             execute_run_spawner: self.execute_run_spawner.clone(),
@@ -95,7 +95,7 @@ impl JobRunner for TriggerCronRunner {
     async fn run(
         &self,
         _current_job: CurrentJob,
-    ) -> Result<JobCompletion, Box<dyn std::error::Error>> {
+    ) -> Result<JobCompletion, Box<dyn std::error::Error + Send + Sync>> {
         let definition = match self
             .definitions
             .maybe_find_by_id(self.config.definition_id)

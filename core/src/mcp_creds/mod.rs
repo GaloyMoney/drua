@@ -3,6 +3,7 @@ pub mod error;
 pub mod repo;
 pub mod token;
 
+use crate::pagination::PageExt as _;
 use tracing::instrument;
 
 pub use entity::McpCreds;
@@ -150,7 +151,7 @@ impl McpCredentials {
             .repo
             .list_for_owner_id_by_created_at(owner_id, query, es_entity::ListDirection::Descending)
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     #[instrument(name = "domain.mcp_creds.find_by_id", skip(self))]

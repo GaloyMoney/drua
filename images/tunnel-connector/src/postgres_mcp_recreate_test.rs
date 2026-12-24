@@ -122,47 +122,45 @@ fn test_config(runtime_seed_dsn: String) -> PostgresMcpConfig {
 
 async fn setup_readonly_role(admin: &mut PgConnection) -> anyhow::Result<()> {
     admin
-        .execute(
-            format!(
-                "create role {READONLY_USER} login password '{}'",
-                READONLY_PASSWORD.replace('\'', "''")
-            )
-            .as_str(),
-        )
+        .execute(sqlx::AssertSqlSafe(format!(
+            "create role {READONLY_USER} login password '{}'",
+            READONLY_PASSWORD.replace('\'', "''")
+        )))
         .await?;
     admin
-        .execute(format!("alter role {READONLY_USER} nocreatedb nocreaterole").as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            "alter role {READONLY_USER} nocreatedb nocreaterole"
+        )))
         .await?;
     admin
         .execute(r#"revoke connect on database postgres from public"#)
         .await?;
     admin
-        .execute(format!("grant connect on database postgres to {READONLY_USER}").as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            "grant connect on database postgres to {READONLY_USER}"
+        )))
         .await?;
     Ok(())
 }
 
 async fn create_lana_runtime_database(admin: &mut PgConnection) -> anyhow::Result<()> {
     admin
-        .execute(format!(r#"create database "{}""#, LANA_RUNTIME_DB).as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"create database "{}""#,
+            LANA_RUNTIME_DB
+        )))
         .await?;
     admin
-        .execute(
-            format!(
-                r#"revoke connect on database "{}" from public"#,
-                LANA_RUNTIME_DB
-            )
-            .as_str(),
-        )
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"revoke connect on database "{}" from public"#,
+            LANA_RUNTIME_DB
+        )))
         .await?;
     admin
-        .execute(
-            format!(
-                r#"revoke temporary on database "{}" from public"#,
-                LANA_RUNTIME_DB
-            )
-            .as_str(),
-        )
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"revoke temporary on database "{}" from public"#,
+            LANA_RUNTIME_DB
+        )))
         .await?;
     Ok(())
 }
@@ -172,13 +170,10 @@ async fn grant_lana_readonly_access(
     admin_seed_dsn: &str,
 ) -> anyhow::Result<()> {
     admin
-        .execute(
-            format!(
-                r#"grant connect on database "{}" to {READONLY_USER}"#,
-                LANA_RUNTIME_DB
-            )
-            .as_str(),
-        )
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"grant connect on database "{}" to {READONLY_USER}"#,
+            LANA_RUNTIME_DB
+        )))
         .await?;
 
     let mut db_admin = connect(
@@ -196,30 +191,32 @@ async fn grant_lana_readonly_access(
         .execute("revoke create on schema public from public")
         .await?;
     db_admin
-        .execute(format!("grant usage on schema public to {READONLY_USER}").as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            "grant usage on schema public to {READONLY_USER}"
+        )))
         .await?;
     db_admin
-        .execute(format!("grant select on all tables in schema public to {READONLY_USER}").as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            "grant select on all tables in schema public to {READONLY_USER}"
+        )))
+        .await?;
+    db_admin
+        .execute(sqlx::AssertSqlSafe(format!(
+            "grant select on all sequences in schema public to {READONLY_USER}"
+        )))
         .await?;
     db_admin
         .execute(
-            format!("grant select on all sequences in schema public to {READONLY_USER}").as_str(),
-        )
-        .await?;
-    db_admin
-        .execute(
-            format!(
+            sqlx::AssertSqlSafe(format!(
                 "alter default privileges for role postgres in schema public grant select on tables to {READONLY_USER}"
-            )
-            .as_str(),
+            )),
         )
         .await?;
     db_admin
         .execute(
-            format!(
+            sqlx::AssertSqlSafe(format!(
                 "alter default privileges for role postgres in schema public grant select on sequences to {READONLY_USER}"
-            )
-            .as_str(),
+            )),
         )
         .await?;
 
@@ -274,7 +271,10 @@ async fn drop_lana_runtime_database(admin: &mut PgConnection) -> anyhow::Result<
         .execute(&mut *admin)
         .await?;
     admin
-        .execute(format!(r#"drop database "{}""#, LANA_RUNTIME_DB).as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"drop database "{}""#,
+            LANA_RUNTIME_DB
+        )))
         .await?;
     Ok(())
 }

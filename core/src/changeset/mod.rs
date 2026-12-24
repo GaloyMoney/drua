@@ -3,6 +3,7 @@ pub mod error;
 pub(crate) mod job;
 pub mod repo;
 
+use crate::pagination::PageExt as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -234,7 +235,11 @@ impl Changesets {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(page.entities.into_iter().next().filter(|cs| cs.is_open()))
+        Ok(page
+            .into_entities()
+            .into_iter()
+            .next()
+            .filter(|cs| cs.is_open()))
     }
 
     #[instrument(name = "domain.changeset.draft_for", skip(self, sub, description))]
@@ -273,7 +278,11 @@ impl Changesets {
         let mut op = self.repo.begin_op().await?;
         let changeset = match self.repo.create_in_op(&mut op, new_changeset).await {
             Ok(cs) => cs,
-            Err(e) if e.was_duplicate() => {
+            Err(
+                e @ es_entity::Fail::Rejected(repo::ChangesetConstraintViolation::OpenedByActorKey(
+                    _,
+                )),
+            ) => {
                 drop(op);
                 return self
                     .find_open_for_actor(actor)
@@ -549,41 +558,42 @@ impl Changesets {
         project_id: ProjectId,
     ) -> Result<Vec<Changeset>, ChangesetError> {
         let mut out = Vec::new();
-        let mut after = None;
+        let mut query = es_entity::PaginatedQueryArgs {
+            first: 200,
+            after: None,
+        };
         loop {
             let page = self
                 .repo
                 .list_for_project_id_by_created_at(
                     Some(project_id),
-                    es_entity::PaginatedQueryArgs { first: 200, after },
+                    query,
                     es_entity::ListDirection::Descending,
                 )
                 .await?;
-            out.extend(page.entities);
-            if !page.has_next_page {
-                break;
-            }
-            after = page.end_cursor;
+            let (entities, next) = page.into_parts();
+            out.extend(entities);
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(out)
     }
 
     async fn list_all_unfiltered(&self) -> Result<Vec<Changeset>, ChangesetError> {
         let mut out = Vec::new();
-        let mut after = None;
+        let mut query = es_entity::PaginatedQueryArgs {
+            first: 200,
+            after: None,
+        };
         loop {
             let page = self
                 .repo
-                .list_by_created_at(
-                    es_entity::PaginatedQueryArgs { first: 200, after },
-                    es_entity::ListDirection::Descending,
-                )
+                .list_by_created_at(query, es_entity::ListDirection::Descending)
                 .await?;
-            out.extend(page.entities);
-            if !page.has_next_page {
-                break;
-            }
-            after = page.end_cursor;
+            let (entities, next) = page.into_parts();
+            out.extend(entities);
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(out)
     }
@@ -839,17 +849,21 @@ impl Changesets {
     #[instrument(name = "domain.changeset.observe_main", skip(self))]
     pub(crate) async fn observe_main(&self, main_oid: &str) -> Result<(), ChangesetError> {
         for status in [ChangesetStatus::Open, ChangesetStatus::Submitted] {
-            let mut after = None;
+            let mut query = es_entity::PaginatedQueryArgs {
+                first: 200,
+                after: None,
+            };
             loop {
                 let page = self
                     .repo
                     .list_for_status_by_created_at(
                         status,
-                        es_entity::PaginatedQueryArgs { first: 200, after },
+                        query,
                         es_entity::ListDirection::Ascending,
                     )
                     .await?;
-                for cs in &page.entities {
+                let (entities, next) = page.into_parts();
+                for cs in &entities {
                     if let Err(e) = self.observe_one(cs, main_oid, status).await {
                         tracing::warn!(
                             error = %e,
@@ -858,10 +872,8 @@ impl Changesets {
                         );
                     }
                 }
-                if !page.has_next_page {
-                    break;
-                }
-                after = page.end_cursor;
+                let Some(next) = next else { break };
+                query = next;
             }
         }
         Ok(())
@@ -971,25 +983,23 @@ impl Changesets {
     /// project — the poll job's work list.
     pub(crate) async fn list_submitted_with_pr(&self) -> Result<Vec<Changeset>, ChangesetError> {
         let mut out = Vec::new();
-        let mut after = None;
+        let mut query = es_entity::PaginatedQueryArgs {
+            first: 200,
+            after: None,
+        };
         loop {
             let page = self
                 .repo
                 .list_for_status_by_created_at(
                     ChangesetStatus::Submitted,
-                    es_entity::PaginatedQueryArgs { first: 200, after },
+                    query,
                     es_entity::ListDirection::Ascending,
                 )
                 .await?;
-            out.extend(
-                page.entities
-                    .into_iter()
-                    .filter(|cs| cs.pr_number.is_some()),
-            );
-            if !page.has_next_page {
-                break;
-            }
-            after = page.end_cursor;
+            let (entities, next) = page.into_parts();
+            out.extend(entities.into_iter().filter(|cs| cs.pr_number.is_some()));
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(out)
     }
@@ -1030,9 +1040,9 @@ impl Changesets {
         let mut deleted = 0usize;
         for name in names {
             let id = ChangesetId::from(name.uuid());
-            let cs = match self.repo.find_by_id(id).await {
-                Ok(cs) => cs,
-                Err(e) if e.was_not_found() => {
+            let cs = match self.repo.maybe_find_by_id(id).await {
+                Ok(Some(cs)) => cs,
+                Ok(None) => {
                     tracing::warn!(
                         changeset_id = %id,
                         "sweep_finished_refs: no changeset row for this ref; leaving it alone"
@@ -1226,7 +1236,7 @@ fn append_pr_trailers(body: &str, cs: &Changeset) -> String {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
 
     use super::*;
 
@@ -1241,7 +1251,7 @@ mod tests {
             })
             .build()
             .unwrap();
-        Changeset::try_from_events(new.into_events()).unwrap()
+        Changeset::hydrate_from_new(new).unwrap()
     }
 
     #[test]
@@ -1281,7 +1291,7 @@ mod tests {
             .opened_by(ChangesetActor::WorkflowRun { run_id })
             .build()
             .unwrap();
-        let cs = Changeset::try_from_events(new.into_events()).unwrap();
+        let cs = Changeset::hydrate_from_new(new).unwrap();
         let out = append_pr_trailers("body", &cs);
         assert!(out.contains(&format!("Drua-Workflow-Run: {run_id}")));
 
@@ -1293,7 +1303,7 @@ mod tests {
             .opened_by(ChangesetActor::User { user_id })
             .build()
             .unwrap();
-        let cs = Changeset::try_from_events(new.into_events()).unwrap();
+        let cs = Changeset::hydrate_from_new(new).unwrap();
         let out = append_pr_trailers("body", &cs);
         assert!(out.contains(&format!("Drua-Acting-User: {user_id}")));
     }

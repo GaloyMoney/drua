@@ -9,6 +9,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Sandbox",
+    id(source = caller),
     columns(
         project_id(ty = "ProjectId", list_for(by(created_at))),
         name(ty = "String", list_for(by(created_at))),
