@@ -6,7 +6,7 @@ use super::{entity::*, primitives::*};
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Notification",
-    id = "NotificationId",
+    id(source = caller),
     columns(recipient(ty = "String", list_by)),
     tbl = "notifications",
     events_tbl = "notification_events"
