@@ -495,8 +495,6 @@ impl IntoEvents<ChangesetEvent> for NewChangeset {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
-
     use super::*;
 
     fn agent_actor() -> ChangesetActor {

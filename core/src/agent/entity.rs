@@ -326,8 +326,6 @@ impl IntoEvents<AgentEvent> for NewAgent {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
-
     use super::*;
 
     fn build(workflow_id: Option<WorkflowDefinitionId>, run_id: Option<WorkflowRunId>) -> Agent {

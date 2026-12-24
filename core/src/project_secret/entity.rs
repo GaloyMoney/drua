@@ -134,8 +134,6 @@ impl IntoEvents<ProjectSecretEvent> for NewProjectSecret {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
-
     use super::*;
     use crate::encryption::EncryptionKey;
 

@@ -17,3 +17,5 @@ jobs:
         with:
           cachix_auth_token: ${{ secrets.CACHIX_AUTH_TOKEN }}
       - run: nix flake check
+      - name: Build the Concourse indexer with the CI lockfile
+        run: nix build --no-link --no-update-lock-file ./ci#build-code-assistant-index

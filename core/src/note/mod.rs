@@ -110,7 +110,7 @@ impl Notes {
         attribution: CommitAttribution,
     ) -> Result<(), NoteError> {
         let id_uuid: uuid::Uuid = note.id.into();
-        let message = format!("note: delete {}-{}", &note.title, &id_uuid.to_string()[..8]);
+        let message = format!("note: delete {}-{}", note.title, &id_uuid.to_string()[..8]);
         self.library
             .enqueue_full_in_op(
                 op,
