@@ -434,8 +434,6 @@ impl IntoEvents<SandboxEvent> for NewSandbox {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
-
     use super::*;
 
     fn test_specs() -> SandboxSpecs {
