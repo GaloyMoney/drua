@@ -5,20 +5,18 @@ use sandbox::{AdminError, InstanceError};
 use crate::auth::error::AuthorizationError;
 use crate::primitives::{AgentId, ProjectId};
 
-use super::repo::{SandboxCreateError, SandboxFindError, SandboxModifyError, SandboxQueryError};
+use super::repo::SandboxConstraintViolation;
 
 #[derive(Error, Debug)]
 pub enum SandboxError {
+    #[error("Sandbox not found")]
+    NotFound,
     #[error("SandboxError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
-    #[error("SandboxError - Create: {0}")]
-    Create(#[from] SandboxCreateError),
-    #[error("SandboxError - Modify: {0}")]
-    Modify(#[from] SandboxModifyError),
-    #[error("SandboxError - Find: {0}")]
-    Find(#[from] SandboxFindError),
-    #[error("SandboxError - Query: {0}")]
-    Query(#[from] SandboxQueryError),
+    #[error("SandboxError - Write: {0}")]
+    Write(#[from] es_entity::RepoWriteError<SandboxConstraintViolation>),
+    #[error("SandboxError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
     #[error("SandboxError - Admin: {0}")]
     Admin(#[from] AdminError),
     #[error("SandboxError - Instance: {0}")]

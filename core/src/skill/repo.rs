@@ -9,6 +9,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Skill",
+    id(source = caller),
     columns(
         project_id(ty = "Option<ProjectId>", list_for(by(created_at))),
         space_id(ty = "Option<SpaceId>", list_for(by(created_at))),
@@ -16,7 +17,7 @@ use super::entity::*;
         path(ty = "String"),
     ),
     delete = "soft",
-    post_persist_hook(method = "sync_to_library", error = "drua_library::LibraryError")
+    post_persist_hook = "sync_to_library"
 )]
 pub struct SkillRepo {
     #[allow(dead_code)]
@@ -43,7 +44,7 @@ impl SkillRepo {
         op: &mut OP,
         entity: &Skill,
         mut new_events: es_entity::LastPersisted<'_, SkillEvent>,
-    ) -> Result<(), drua_library::LibraryError> {
+    ) -> Result<(), es_entity::RepoFault> {
         let Some(library) = &self.library else {
             return Ok(());
         };
@@ -51,14 +52,18 @@ impl SkillRepo {
             .clone()
             .any(|p| <Skill as drua_library::LibrarySynced>::is_content_event(&p.event));
         if has_content {
-            return library.sync_entity_in_op(op, entity, &mut new_events).await;
+            return library
+                .sync_entity_in_op(op, entity, &mut new_events)
+                .await
+                .map_err(drua_library::LibraryError::into_repo_fault);
         }
         if new_events.any(|p| matches!(&p.event, SkillEvent::PathChanged { .. })) {
             use drua_library::LibrarySynced;
             library
                 .search()
                 .upsert_in_op(op, &entity.searchable_fields())
-                .await?;
+                .await
+                .map_err(drua_library::LibraryError::into_repo_fault)?;
         }
         Ok(())
     }

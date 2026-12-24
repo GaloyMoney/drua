@@ -100,9 +100,9 @@ impl JobInitializer for LibraryWriteJobInitializer {
         &self,
         job: &Job,
         _spawner: JobSpawner<Self::Config>,
-    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error>> {
+    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error + Send + Sync>> {
         let config: LibraryWriteConfig = job.config()?;
-        Ok(Box::new(LibraryWriteRunner {
+        Ok(super::bounded_runner(LibraryWriteRunner {
             git: Arc::clone(&self.git),
             importers: Arc::clone(&self.importers),
             op: config.op,
@@ -151,7 +151,7 @@ impl JobRunner for LibraryWriteRunner {
     async fn run(
         &self,
         _current_job: CurrentJob,
-    ) -> Result<JobCompletion, Box<dyn std::error::Error>> {
+    ) -> Result<JobCompletion, Box<dyn std::error::Error + Send + Sync>> {
         if let Some(lr) = &self.liveness {
             if self.source_is_dead(lr).await {
                 tracing::info!(

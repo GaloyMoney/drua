@@ -71,7 +71,10 @@ impl ResidentJobInitializer for LibrarySyncJobInitializer {
         JobType::new(LIBRARY_SYNC_JOB)
     }
 
-    fn init(&self, _job: &Job) -> Result<Box<dyn ResidentJobRunner>, Box<dyn std::error::Error>> {
+    fn init(
+        &self,
+        _job: &Job,
+    ) -> Result<Box<dyn ResidentJobRunner>, Box<dyn std::error::Error + Send + Sync>> {
         Ok(Box::new(LibrarySyncRunner {
             rx: self.rx.clone(),
             git: Arc::clone(&self.git),
@@ -98,7 +101,7 @@ impl ResidentJobRunner for LibrarySyncRunner {
     async fn run(
         &self,
         mut current_job: CurrentJob,
-    ) -> Result<ResidentJobCompletion, Box<dyn std::error::Error>> {
+    ) -> Result<ResidentJobCompletion, Box<dyn std::error::Error + Send + Sync>> {
         let mut rx = self.rx.clone();
         let mut state: LibrarySyncState = current_job.execution_state()?.unwrap_or_default();
         // `borrow_and_update` marks the value seen, so a head published while
@@ -131,7 +134,7 @@ impl LibrarySyncRunner {
         current_job: &mut CurrentJob,
         state: &mut LibrarySyncState,
         tick: CommitTick,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if state.last_processed_head.as_deref() == Some(tick.head.as_str()) {
             return Ok(());
         }
@@ -209,7 +212,7 @@ impl LibrarySyncRunner {
         current_job: &CurrentJob,
         importer: &dyn LibraryImporter,
         delta: &CommitDelta,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mut op = current_job.begin_op().await?;
         match delta.kind {
             DeltaKind::Deleted => {

@@ -83,8 +83,7 @@ pub enum SandboxEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Sandbox {
     pub id: SandboxId,
     pub project_id: ProjectId,
@@ -97,7 +96,7 @@ pub struct Sandbox {
     /// Empty string until the sandbox reaches Ready (i.e. before
     /// `RuntimePopulated` fires); never read by the notification path
     /// because attach is gated on `state == Ready`.
-    #[builder(default)]
+    #[es_entity(default)]
     pub cwd: String,
     pub state: SandboxState,
     /// Set by `errored()`; cleared on transition out of `Errored`.
@@ -108,7 +107,6 @@ pub struct Sandbox {
     pub attached_agents: Vec<(AgentId, SandboxAgentMode)>,
     /// `Some` for sandboxes brought up by a workflow run; the executor
     /// reuses these across runs of the same definition.
-    #[builder(default)]
     pub workflow_id: Option<WorkflowDefinitionId>,
     events: EntityEvents<SandboxEvent>,
 }
@@ -322,7 +320,7 @@ impl core::fmt::Display for Sandbox {
 
 impl TryFromEvents<SandboxEvent> for Sandbox {
     fn try_from_events(events: EntityEvents<SandboxEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = SandboxBuilder::default();
+        let mut builder = Self::hydrator();
         let mut attached_agents: Vec<(AgentId, SandboxAgentMode)> = Vec::new();
 
         // ProvisioningFailed sets; non-Errored StateChanged clears.
@@ -339,7 +337,7 @@ impl TryFromEvents<SandboxEvent> for Sandbox {
                     mount_path,
                     workflow_id,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .project_id(*project_id)
                         .name(name.clone())
@@ -347,24 +345,24 @@ impl TryFromEvents<SandboxEvent> for Sandbox {
                         .mode(mode.clone())
                         .mount_path(mount_path.clone())
                         .state(SandboxState::Provisioning)
-                        .exported_system_prompt(None)
+                        .maybe_exported_system_prompt(None)
                         .exported_skills(Vec::new())
-                        .workflow_id(*workflow_id);
+                        .maybe_workflow_id(*workflow_id);
                 }
                 SandboxEvent::StateChanged { state } => {
                     if *state != SandboxState::Errored {
                         last_error = None;
                     }
-                    builder = builder.state(*state);
+                    builder.state(*state);
                 }
                 SandboxEvent::RuntimePopulated {
                     cwd,
                     exported_system_prompt,
                     exported_skills,
                 } => {
-                    builder = builder
+                    builder
                         .cwd(cwd.clone())
-                        .exported_system_prompt(exported_system_prompt.clone())
+                        .maybe_exported_system_prompt(exported_system_prompt.clone())
                         .exported_skills(exported_skills.clone());
                 }
                 SandboxEvent::ProvisioningFailed { reason, .. } => {
@@ -385,9 +383,10 @@ impl TryFromEvents<SandboxEvent> for Sandbox {
                 }
             }
         }
-        builder = builder.attached_agents(attached_agents);
+        builder.attached_agents(attached_agents);
 
-        builder.last_error(last_error).events(events).build()
+        builder.maybe_last_error(last_error);
+        builder.build(events)
     }
 }
 
@@ -416,8 +415,13 @@ impl NewSandbox {
 }
 
 impl IntoEvents<SandboxEvent> for NewSandbox {
-    fn into_events(self) -> EntityEvents<SandboxEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<SandboxEvent, FromCaller>,
+    ) -> EntityEvents<SandboxEvent> {
+        builder.initial_events(
             self.id,
             [SandboxEvent::Initialized {
                 id: self.id,
@@ -434,6 +438,8 @@ impl IntoEvents<SandboxEvent> for NewSandbox {
 
 #[cfg(test)]
 mod tests {
+    use es_entity::testing::{HydrateFromEvents as _, HydrateFromNewCallerSourced as _};
+
     use super::*;
 
     fn test_specs() -> SandboxSpecs {
@@ -457,7 +463,7 @@ mod tests {
             .mode(SandboxMode::Scratch)
             .build()
             .unwrap();
-        Sandbox::try_from_events(new.into_events()).unwrap()
+        Sandbox::hydrate_from_new(new).unwrap()
     }
 
     #[test]
@@ -693,7 +699,7 @@ mod tests {
         let a = AgentId::new();
         let b = AgentId::new();
 
-        let events = EntityEvents::init(
+        let sb = Sandbox::hydrate_from_events(
             sandbox_id,
             [
                 SandboxEvent::Initialized {
@@ -719,9 +725,8 @@ mod tests {
                     mode: SandboxAgentMode::Write,
                 },
             ],
-        );
-
-        let sb = Sandbox::try_from_events(events).unwrap();
+        )
+        .unwrap();
         assert_eq!(sb.attached_agents, vec![(a, SandboxAgentMode::Write)]);
     }
 

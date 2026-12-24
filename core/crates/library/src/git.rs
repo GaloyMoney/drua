@@ -52,6 +52,18 @@ struct HeadEvent {
     refname: Option<String>,
 }
 
+impl obix::EphemeralEvent for HeadEvent {
+    const EVENT_TYPE: obix::EphemeralEventType = MAIN_HEAD_EVENT;
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+struct RefHeadEvent(HeadEvent);
+
+impl obix::EphemeralEvent for RefHeadEvent {
+    const EVENT_TYPE: obix::EphemeralEventType = REF_HEAD_EVENT;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeltaKind {
     Added,
@@ -315,10 +327,6 @@ pub struct GitEngine {
     /// results are correct for the HEAD they were computed at, so
     /// there is deliberately no per-prefix lock.
     path_dates: Arc<std::sync::Mutex<HashMap<String, CachedPathDates>>>,
-    /// Cross-replica read-your-write fence. The writer publishes the
-    /// pushed `refs/heads/main` oid here (see [`Self::process_batch`]);
-    /// reads at HEAD check it before serving.
-    outbox: obix::Outbox<HeadEvent>,
     /// For the one-row authoritative fence read in
     /// [`Self::ensure_main_current`].
     pool: PgPool,
@@ -368,16 +376,8 @@ impl GitEngine {
         .await
         .map_err(|e| LibraryError::Git(format!("init join: {e}")))??;
 
-        // Only the ephemeral `library_main_head` row is ever used — no
-        // persistent events are published on this mailbox — so every
-        // `MailboxConfig` field keeps its obix default.
-        let outbox = obix::Outbox::<HeadEvent>::init(
-            &pool,
-            obix::MailboxConfig::builder()
-                .build()
-                .map_err(|e| LibraryError::Config(format!("mailbox config: {e}")))?,
-        )
-        .await?;
+        let outbox =
+            obix::EphemeralOutbox::init(&pool, obix::EphemeralConfig::builder().build()).await?;
 
         let repo_mutex = Arc::new(Mutex::new(()));
         let (write_tx, write_rx) = mpsc::channel(QUEUE_CAPACITY);
@@ -403,7 +403,6 @@ impl GitEngine {
             commit_notify,
             github_app,
             path_dates: Arc::new(std::sync::Mutex::new(HashMap::new())),
-            outbox,
             pool,
             local_main,
             fetch_generation,
@@ -416,21 +415,20 @@ impl GitEngine {
     /// Cluster-wide counterpart of the writer's local wake-up: any
     /// replica's successful push publishes [`MAIN_HEAD_EVENT`] (or
     /// [`REF_HEAD_EVENT`] for any other ref); every
-    /// replica's `listen_ephemeral()` stream observes it (obix backfills
+    /// replica's `listen_raw()` stream observes it (obix backfills
     /// the current row on subscribe, which costs one spurious wake at
     /// boot) and wakes this replica's fetcher immediately. While obix's
     /// underlying LISTEN connection is down, sync degrades to ticker
     /// cadence — obix itself handles reconnection.
     fn spawn_peer_listener(
-        outbox: &obix::Outbox<HeadEvent>,
+        outbox: &obix::EphemeralOutbox,
         commit_notify: Arc<Notify>,
     ) -> JoinHandle<()> {
-        let mut events = outbox.listen_ephemeral();
+        const HEAD_EVENTS: &[obix::EphemeralEventType] = &[MAIN_HEAD_EVENT, REF_HEAD_EVENT];
+        let mut events = outbox.listen_raw(HEAD_EVENTS);
         tokio::spawn(async move {
-            while let Some(ev) = events.next().await {
-                if ev.event_type == MAIN_HEAD_EVENT || ev.event_type == REF_HEAD_EVENT {
-                    commit_notify.notify_one();
-                }
+            while events.next().await.is_some() {
+                commit_notify.notify_one();
             }
         })
     }
@@ -645,24 +643,14 @@ impl GitEngine {
         Ok(deltas)
     }
 
-    /// Reads the current fence row (at most one, since `event_type` is
-    /// UNIQUE) through obix's own default `MailboxTables` impl. Reached
-    /// purely by type inference from `self.outbox`'s own `Tables`
-    /// parameter, never by naming `DefaultMailboxTables` — it is
-    /// private in obix 0.9.0 (`mod tables;` has no `pub` in
-    /// `obix::lib.rs`), so no path to it exists outside the obix
-    /// crate. `Tbl` is a "voldemort type": inferred, never spelled.
-    /// Would become `self.outbox.latest_ephemeral(&MAIN_HEAD_EVENT)`
-    /// after the obix 0.9.0 → ≥0.13 upgrade (handoff §9 item 2.1).
-    async fn load_main_head_row<Tbl>(
-        outbox: &obix::Outbox<HeadEvent, Tbl>,
-        pool: &PgPool,
-    ) -> Result<Option<HeadEvent>, sqlx::Error>
-    where
-        Tbl: obix::MailboxTables,
-    {
-        let _ = outbox; // the anchor only pins `Tbl`; the read itself is a free function on it
-        let mut rows = Tbl::load_ephemeral_events::<HeadEvent>(pool, Some(MAIN_HEAD_EVENT)).await?;
+    /// Read the unique main-head row directly so the fence always sees the last committed push.
+    async fn load_main_head_row(pool: &PgPool) -> Result<Option<HeadEvent>, sqlx::Error> {
+        use obix::MailboxTables;
+        let mut rows = obix::DefaultMailboxTables::load_ephemeral_events::<HeadEvent>(
+            pool,
+            Some(MAIN_HEAD_EVENT),
+        )
+        .await?;
         debug_assert!(
             rows.len() <= 1,
             "event_type is UNIQUE; a load_ephemeral_events filtered by it returns at most one row"
@@ -766,9 +754,7 @@ impl GitEngine {
     /// design notes in the "space reads at HEAD wait for the published
     /// main head" commit body for the full argument.
     async fn ensure_main_current(&self) -> Result<(), LibraryError> {
-        let fence = Self::load_main_head_row(&self.outbox, &self.pool)
-            .await?
-            .map(|h| h.oid);
+        let fence = Self::load_main_head_row(&self.pool).await?.map(|h| h.oid);
         let Some(fence) = fence else {
             // Nothing ever published — no drua write has landed on
             // main yet (or the fence row was manually cleared).
@@ -1813,7 +1799,7 @@ impl GitEngine {
         commit_notify: Arc<Notify>,
         mut rx: mpsc::Receiver<QueuedOp>,
         pool: PgPool,
-        outbox: obix::Outbox<HeadEvent>,
+        outbox: obix::EphemeralOutbox,
         local_main: tokio::sync::watch::Sender<Option<String>>,
     ) {
         // A ref-level op that arrives mid-collection closes the batch
@@ -1874,7 +1860,7 @@ impl GitEngine {
         github_app: Option<&Arc<GitHubAppTokenProvider>>,
         repo_mutex: &Mutex<()>,
         pool: &PgPool,
-        outbox: &obix::Outbox<HeadEvent>,
+        outbox: &obix::EphemeralOutbox,
         local_main: &tokio::sync::watch::Sender<Option<String>>,
         batch: Vec<QueuedOp>,
     ) -> bool {
@@ -2039,42 +2025,36 @@ impl GitEngine {
     /// this overwrites rather than accumulates — see
     /// [`MAIN_HEAD_EVENT`]) and wakes every subscribed peer listener.
     async fn publish_main_head(
-        outbox: &obix::Outbox<HeadEvent>,
+        outbox: &obix::EphemeralOutbox,
         oid: &str,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), obix::ObixFault> {
         outbox
-            .publish_ephemeral(
-                MAIN_HEAD_EVENT,
-                HeadEvent {
-                    oid: oid.to_string(),
-                    refname: None,
-                },
-            )
+            .publish(HeadEvent {
+                oid: oid.to_string(),
+                refname: None,
+            })
             .await
     }
 
     async fn publish_ref_head(
-        outbox: &obix::Outbox<HeadEvent>,
+        outbox: &obix::EphemeralOutbox,
         refname: &str,
         oid: &str,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), obix::ObixFault> {
         outbox
-            .publish_ephemeral(
-                REF_HEAD_EVENT,
-                HeadEvent {
-                    oid: oid.to_string(),
-                    refname: Some(refname.to_string()),
-                },
-            )
+            .publish(RefHeadEvent(HeadEvent {
+                oid: oid.to_string(),
+                refname: Some(refname.to_string()),
+            }))
             .await
     }
 
     /// [`Self::publish_main_head`] with one retry (OQ-4) before giving
     /// up. Logs the first failure; the second is left for the caller.
     async fn publish_main_head_with_retry(
-        outbox: &obix::Outbox<HeadEvent>,
+        outbox: &obix::EphemeralOutbox,
         oid: &str,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), obix::ObixFault> {
         if let Err(e) = Self::publish_main_head(outbox, oid).await {
             tracing::warn!(error = %e, "library fence publish failed; retrying once");
             Self::publish_main_head(outbox, oid).await?;
@@ -4294,12 +4274,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("insert legacy row");
-        let outbox =
-            obix::Outbox::<HeadEvent>::init(&pool, obix::MailboxConfig::builder().build().unwrap())
-                .await
-                .expect("outbox init");
-
-        let row = GitEngine::load_main_head_row(&outbox, &pool)
+        let row = GitEngine::load_main_head_row(&pool)
             .await
             .expect("load")
             .expect("row present");
@@ -4417,10 +4392,9 @@ mod tests {
             .execute(&pool)
             .await
             .expect("clear fence row");
-        let outbox =
-            obix::Outbox::<HeadEvent>::init(&pool, obix::MailboxConfig::builder().build().unwrap())
-                .await
-                .expect("outbox init");
+        let outbox = obix::EphemeralOutbox::init(&pool, obix::EphemeralConfig::builder().build())
+            .await
+            .expect("outbox init");
 
         GitEngine::publish_main_head(&outbox, "deadbeef00000000000000000000000000000000")
             .await

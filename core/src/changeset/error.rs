@@ -5,22 +5,16 @@ use crate::github_app::GitHubAppError;
 use crate::primitives::ChangesetId;
 
 use super::entity::ChangesetStatus;
-use super::repo::{
-    ChangesetCreateError, ChangesetFindError, ChangesetModifyError, ChangesetQueryError,
-};
+use super::repo::ChangesetConstraintViolation;
 
 #[derive(Error, Debug)]
 pub enum ChangesetError {
     #[error("ChangesetError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
-    #[error("ChangesetError - Create: {0}")]
-    Create(#[from] ChangesetCreateError),
-    #[error("ChangesetError - Find: {0}")]
-    Find(#[from] ChangesetFindError),
-    #[error("ChangesetError - Modify: {0}")]
-    Modify(#[from] ChangesetModifyError),
-    #[error("ChangesetError - Query: {0}")]
-    Query(#[from] ChangesetQueryError),
+    #[error("ChangesetError - Write: {0}")]
+    Write(#[from] es_entity::RepoWriteError<ChangesetConstraintViolation>),
+    #[error("ChangesetError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
     #[error("ChangesetError - Library: {0}")]
     Library(#[from] drua_library::LibraryError),
     #[error("ChangesetError - InvalidTransition: {op} is not valid from {from:?}")]

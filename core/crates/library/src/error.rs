@@ -36,4 +36,18 @@ pub enum LibraryError {
     Job(#[from] job::error::JobError),
     #[error("sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
+    #[error("LibraryError - Storage: {0}")]
+    Storage(#[from] es_entity::RepoFault),
+}
+
+impl LibraryError {
+    /// Repository hooks must preserve database faults so callers can retry transient failures.
+    pub fn into_repo_fault(self) -> es_entity::RepoFault {
+        use es_entity::errlanes::{Fatal, FatalKind};
+        match self {
+            Self::Sqlx(error) => error.into(),
+            Self::Storage(error) => error,
+            other => Fatal::from_error(FatalKind::Dependency, other).into(),
+        }
+    }
 }

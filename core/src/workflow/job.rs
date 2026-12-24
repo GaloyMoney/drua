@@ -67,7 +67,7 @@ impl JobInitializer for ExecuteRunJobInitializer {
         &self,
         job: &Job,
         _spawner: JobSpawner<Self::Config>,
-    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error>> {
+    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error + Send + Sync>> {
         let config: ExecuteRunConfig = job.config()?;
         let executor = Executor::new(
             self.runs.clone(),
@@ -78,7 +78,10 @@ impl JobInitializer for ExecuteRunJobInitializer {
             Arc::clone(&self.toolsets),
             Some(Arc::clone(&self.changesets)),
         );
-        Ok(Box::new(ExecuteRunRunner { executor, config }))
+        Ok(drua_library::bounded_runner(ExecuteRunRunner {
+            executor,
+            config,
+        }))
     }
 }
 
@@ -93,7 +96,7 @@ impl JobRunner for ExecuteRunRunner {
     async fn run(
         &self,
         mut current_job: CurrentJob,
-    ) -> Result<JobCompletion, Box<dyn std::error::Error>> {
+    ) -> Result<JobCompletion, Box<dyn std::error::Error + Send + Sync>> {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_for_watcher = Arc::clone(&cancel);
         let watcher = tokio::spawn(async move {
@@ -108,20 +111,6 @@ impl JobRunner for ExecuteRunRunner {
         match result {
             Ok(()) => Ok(JobCompletion::Complete),
             Err(WorkflowError::Cancelled) => Ok(JobCompletion::RescheduleNow),
-            Err(WorkflowError::RunFind(ref e)) if e.was_not_found() => {
-                tracing::warn!(
-                    run_id = %self.config.run_id,
-                    "run deleted; completing job without retry"
-                );
-                Ok(JobCompletion::Complete)
-            }
-            Err(WorkflowError::DefinitionFind(ref e)) if e.was_not_found() => {
-                tracing::warn!(
-                    run_id = %self.config.run_id,
-                    "definition deleted; completing job without retry"
-                );
-                Ok(JobCompletion::Complete)
-            }
             Err(e) => Err(Box::new(e)),
         }
     }

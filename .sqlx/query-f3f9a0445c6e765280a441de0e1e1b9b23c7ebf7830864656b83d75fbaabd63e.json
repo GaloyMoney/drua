@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT sequence AS \"sequence!: i64\", commit_seq AS \"commit_seq!: i64\",\n                   open_groups\n            FROM persistent_outbox_commit_checkpoints\n            WHERE commit_seq <= $1\n            ORDER BY commit_seq DESC\n            LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence!: i64",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "persistent_outbox_commit_checkpoints",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "commit_seq!: i64",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "persistent_outbox_commit_checkpoints",
+            "name": "commit_seq"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "open_groups",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "persistent_outbox_commit_checkpoints",
+            "name": "open_groups"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f3f9a0445c6e765280a441de0e1e1b9b23c7ebf7830864656b83d75fbaabd63e"
+}

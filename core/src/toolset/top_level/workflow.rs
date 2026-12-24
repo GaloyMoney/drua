@@ -1946,10 +1946,10 @@ mod space_writes_tests {
     fn build_definition(space_writes: SpaceWritesDecl) -> WorkflowDefinition {
         use crate::primitives::ProjectId;
         use crate::workflow::WorkflowDefinitionEvent;
-        use es_entity::{EntityEvents, TryFromEvents as _};
+        use es_entity::testing::HydrateFromEvents as _;
 
         let id = WorkflowDefinitionId::new();
-        let events = EntityEvents::init(
+        WorkflowDefinition::hydrate_from_events(
             id,
             [WorkflowDefinitionEvent::Initialized {
                 id,
@@ -1975,8 +1975,8 @@ mod space_writes_tests {
                 original_path: None,
                 space_writes,
             }],
-        );
-        WorkflowDefinition::try_from_events(events).expect("hydrate")
+        )
+        .expect("hydrate")
     }
 
     #[test]
@@ -2045,7 +2045,7 @@ mod space_writes_tests {
 
     fn build_run() -> WorkflowRun {
         use crate::workflow::run::NewWorkflowRun;
-        use es_entity::{IntoEvents as _, TryFromEvents as _};
+        use es_entity::testing::HydrateFromNewCallerSourced as _;
 
         let new = NewWorkflowRun::builder()
             .definition_id(WorkflowDefinitionId::new())
@@ -2064,7 +2064,7 @@ mod space_writes_tests {
             }])
             .build()
             .unwrap();
-        WorkflowRun::try_from_events(new.into_events()).unwrap()
+        WorkflowRun::hydrate_from_new(new).unwrap()
     }
 
     // These exercise `run_changeset_to_output` (the piece `run_to_output`
@@ -2120,24 +2120,8 @@ mod space_writes_tests {
         // Cursor Bugbot flagged that format_run_text (unlike format_run in
         // admin.rs and the structured `changeset` output field) omitted the
         // changeset outcome entirely — skills reading only the workflow
-        // tool's text channel never saw it. format_run_text also calls
-        // r.started_at(), which needs entity_first_persisted_at to be set —
-        // build_run() alone doesn't do that (matches the rest of this
-        // codebase's TryFromEvents-based unit tests, which avoid
-        // started_at()), so mark the events persisted explicitly here.
-        use crate::workflow::run::NewWorkflowRun;
-        use es_entity::{IntoEvents as _, TryFromEvents as _};
-
-        let new = NewWorkflowRun::builder()
-            .definition_id(WorkflowDefinitionId::new())
-            .project_id(crate::primitives::ProjectId::new())
-            .trigger_context(serde_json::json!({}))
-            .steps_snapshot(vec![])
-            .build()
-            .unwrap();
-        let mut events = new.into_events();
-        events.mark_new_events_persisted_at(chrono::Utc::now());
-        let mut run = WorkflowRun::try_from_events(events).unwrap();
+        // tool's text channel never saw it.
+        let mut run = build_run();
 
         let id = crate::primitives::ChangesetId::new();
         let _ = run.changeset_opened(id, SpaceWritesFailure::Discard);
@@ -2157,19 +2141,7 @@ mod space_writes_tests {
 
     #[test]
     fn format_run_text_omits_changeset_line_when_none_was_ever_opened() {
-        use crate::workflow::run::NewWorkflowRun;
-        use es_entity::{IntoEvents as _, TryFromEvents as _};
-
-        let new = NewWorkflowRun::builder()
-            .definition_id(WorkflowDefinitionId::new())
-            .project_id(crate::primitives::ProjectId::new())
-            .trigger_context(serde_json::json!({}))
-            .steps_snapshot(vec![])
-            .build()
-            .unwrap();
-        let mut events = new.into_events();
-        events.mark_new_events_persisted_at(chrono::Utc::now());
-        let run = WorkflowRun::try_from_events(events).unwrap();
+        let run = build_run();
 
         let text = format_run_text(&run);
         assert!(!text.contains("changeset:"), "{text}");

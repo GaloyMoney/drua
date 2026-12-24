@@ -1,3 +1,6 @@
+mod retry;
+
+pub use retry::bounded_runner;
 mod embed;
 mod sync;
 mod write;

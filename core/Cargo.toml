@@ -61,6 +61,7 @@ tracing-opentelemetry = { workspace = true }
 uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }
 
 [dev-dependencies]
+es-entity = { workspace = true, features = ["testing"] }
 async-trait = "0.1"
 axum = { workspace = true }
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "vendored-openssl", "https", "ssh"] }

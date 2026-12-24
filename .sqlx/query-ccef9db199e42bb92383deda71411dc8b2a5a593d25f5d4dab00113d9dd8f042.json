@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT wake_keys, instance_config, start_after AS \"start_after!: i64\", created_at\n            FROM subscriptions\n            WHERE subscriber_type = $1 AND key = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wake_keys",
+        "type_info": "VarcharArray",
+        "origin": {
+          "Table": {
+            "table": "subscriptions",
+            "name": "wake_keys"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "instance_config",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "subscriptions",
+            "name": "instance_config"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "start_after!: i64",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "subscriptions",
+            "name": "start_after"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "subscriptions",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ccef9db199e42bb92383deda71411dc8b2a5a593d25f5d4dab00113d9dd8f042"
+}

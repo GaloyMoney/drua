@@ -9,6 +9,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "McpCreds",
+    id(source = caller),
     events_tbl = "mcp_cred_events",
     columns(
         owner_id(

@@ -3,6 +3,7 @@ pub mod error;
 pub mod primitives;
 pub(crate) mod repo;
 
+use crate::pagination::PageExt as _;
 use tracing::instrument;
 
 pub use crate::primitives::*;
@@ -94,7 +95,7 @@ impl ProjectSecrets {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     #[instrument(name = "project_secret.find_by_id", skip_all)]
