@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT subscriber_type, key\n            FROM subscriptions\n            WHERE subscriber_type = ANY($1::varchar[]) AND checkpoint < $2 AND dormant\n            ORDER BY checkpoint ASC\n            LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subscriber_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "subscriptions",
+            "name": "subscriber_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "key",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "subscriptions",
+            "name": "key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "VarcharArray",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e9fa52c69a2a4a8bc9c54e633931893d8f1fc4913687359273460e235508b5d5"
+}

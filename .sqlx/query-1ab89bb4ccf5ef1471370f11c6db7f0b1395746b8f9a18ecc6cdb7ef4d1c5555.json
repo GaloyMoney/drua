@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT joined_at_sequence\n            FROM joinable_catch_ups\n            WHERE subscriber_type = $1 AND key = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "joined_at_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "joinable_catch_ups",
+            "name": "joined_at_sequence"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1ab89bb4ccf5ef1471370f11c6db7f0b1395746b8f9a18ecc6cdb7ef4d1c5555"
+}
