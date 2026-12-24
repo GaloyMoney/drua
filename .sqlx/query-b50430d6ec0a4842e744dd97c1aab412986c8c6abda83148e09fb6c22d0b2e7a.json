@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT event_type,\n                   payload AS \"payload!: crate::PayloadJson\",\n                   tracing_context AS \"tracing_context?: crate::PayloadJson\",\n                   recorded_at\n            FROM ephemeral_outbox_events\n            WHERE event_type = $1\n            ORDER BY recorded_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "ephemeral_outbox_events",
+            "name": "event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "payload!: crate::PayloadJson",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ephemeral_outbox_events",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tracing_context?: crate::PayloadJson",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ephemeral_outbox_events",
+            "name": "tracing_context"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ephemeral_outbox_events",
+            "name": "recorded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "b50430d6ec0a4842e744dd97c1aab412986c8c6abda83148e09fb6c22d0b2e7a"
+}
