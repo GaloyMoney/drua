@@ -1092,29 +1092,39 @@ mod tests {
         assert_eq!(span_ctx.span_id().to_string(), span_id);
     }
 
-    // Smoke: a `traceparent`-bearing request passes the middleware.
     #[tokio::test]
-    async fn middleware_accepts_traceparent_header() {
+    async fn execute_continues_the_incoming_trace() {
         use axum::body::Body;
         use axum::http::{Request, StatusCode};
-        use opentelemetry::global;
-        use opentelemetry_sdk::propagation::TraceContextPropagator;
         use tower::ServiceExt;
 
-        global::set_text_map_propagator(TraceContextPropagator::new());
-
-        let app = build_app(test_session());
-        let req = Request::builder()
-            .uri("/health")
+        let (_guard, exporter) = drua_tracing_utils::test_tracer();
+        let req = Request::post("/execute")
+            .header("content-type", "application/json")
             .header(
                 "traceparent",
                 "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
             )
-            .body(Body::empty())
+            // Exercise the real handler without running a shell command.
+            .body(Body::from(r#"{"tool":"unknown","input":{}}"#))
             .unwrap();
+        let response = build_app(test_session()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
 
-        let resp = app.oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
+        let spans = exporter.get_finished_spans().unwrap();
+        let execute = spans
+            .iter()
+            .find(|s| s.name == "sandbox.server.execute")
+            .unwrap();
+        assert_eq!(
+            execute.span_context.trace_id().to_string(),
+            "0af7651916cd43dd8448eb211c80319c"
+        );
+        let request = spans
+            .iter()
+            .find(|s| s.span_context.span_id() == execute.parent_span_id)
+            .unwrap();
+        assert_eq!(request.parent_span_id.to_string(), "b7ad6b7169203331");
     }
 
     #[tokio::test]
