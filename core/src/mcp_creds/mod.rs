@@ -30,6 +30,7 @@ impl McpCredentials {
         user_id: UserId,
         name: impl Into<String> + std::fmt::Debug,
         token_hash: impl Into<String> + std::fmt::Debug,
+        token_hint: impl Into<String> + std::fmt::Debug,
         scopes: Vec<AuthScope>,
     ) -> Result<McpCreds, McpCredsError> {
         sub.can(AuthVerb::Create, AuthResource::McpCreds(None))?;
@@ -37,6 +38,7 @@ impl McpCredentials {
             .owner(McpCredsOwner::User { user_id })
             .name(name)
             .token_hash(token_hash)
+            .token_hint(token_hint)
             .scopes(scopes)
             .build()
             .expect("Could not build new mcp creds");
@@ -53,12 +55,14 @@ impl McpCredentials {
         owner: impl Into<McpCredsOwner> + std::fmt::Debug,
         name: impl Into<String> + std::fmt::Debug,
         token_hash: impl Into<String> + std::fmt::Debug,
+        token_hint: impl Into<String> + std::fmt::Debug,
         scopes: Vec<AuthScope>,
     ) -> Result<McpCreds, McpCredsError> {
         let new_creds = NewMcpCreds::builder()
             .owner(owner.into())
             .name(name)
             .token_hash(token_hash)
+            .token_hint(token_hint)
             .scopes(scopes)
             .build()
             .expect("Could not build new mcp creds");
