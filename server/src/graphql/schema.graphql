@@ -256,6 +256,10 @@ type McpCreds {
 	name: String!
 	revoked: Boolean!
 	revokedAt: Timestamp
+	"""
+	Last characters of the token, for identifying it. Null for credentials created before hints were stored.
+	"""
+	tokenHint: String
 }
 
 scalar McpCredsId

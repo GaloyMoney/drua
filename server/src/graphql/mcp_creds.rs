@@ -8,6 +8,8 @@ use drua_core::mcp_creds::McpCreds as DomainMcpCreds;
 pub struct McpCreds {
     id: McpCredsId,
     name: String,
+    /// Last characters of the token, for identifying it. Null for credentials created before hints were stored.
+    token_hint: Option<String>,
     revoked: bool,
     revoked_at: Option<Timestamp>,
     created_at: Timestamp,
@@ -18,6 +20,7 @@ impl From<DomainMcpCreds> for McpCreds {
         Self {
             id: entity.id,
             name: entity.name.clone(),
+            token_hint: entity.token_hint.clone(),
             revoked: entity.is_revoked(),
             revoked_at: entity.revoked_at.map(Timestamp::from),
             created_at: Timestamp::from(entity.created_at()),

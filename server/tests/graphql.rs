@@ -1250,7 +1250,14 @@ async fn schema_mcp_creds_type_has_expected_fields() {
         .map(|f| f["name"].as_str().unwrap().to_string())
         .collect();
 
-    let expected = ["id", "name", "revoked", "revokedAt", "createdAt"];
+    let expected = [
+        "id",
+        "name",
+        "tokenHint",
+        "revoked",
+        "revokedAt",
+        "createdAt",
+    ];
     for name in expected {
         assert!(
             fields.contains(&name.to_string()),

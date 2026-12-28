@@ -15,6 +15,15 @@ pub fn generate_token() -> (String, String) {
     (raw_token, token_hash)
 }
 
+const TOKEN_HINT_LEN: usize = 4;
+
+/// Trailing characters of the raw token, stored so credentials can be told apart
+/// without retaining the secret (same approach as OpenAI/Stripe key listings).
+pub fn token_hint(token: &str) -> String {
+    let start = token.len().saturating_sub(TOKEN_HINT_LEN);
+    token[start..].to_string()
+}
+
 pub fn hash_token(token: &str) -> String {
     let digest = Sha256::digest(token.as_bytes());
     bytes_to_hex(&digest)
@@ -53,6 +62,12 @@ mod tests {
         let hash = hash_token("anything");
         assert_eq!(hash.len(), 64);
         assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn token_hint_is_last_four_chars() {
+        assert_eq!(token_hint("abcdefgh"), "efgh");
+        assert_eq!(token_hint("ab"), "ab");
     }
 
     #[test]
