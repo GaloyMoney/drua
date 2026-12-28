@@ -27,7 +27,7 @@ concourse-client = { workspace = true }
 zenduty-client = { workspace = true }
 chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
 chrono-tz = "0.10"
-cron = "0.15"
+cron = "0.17"
 derive_builder = { workspace = true }
 drua-git-proxy = { workspace = true }
 es-entity = { workspace = true }
@@ -37,7 +37,7 @@ futures = { workspace = true }
 hex = "0.4"
 js-engine = { workspace = true }
 json-schema-ts = { workspace = true }
-jsonschema = { version = "0.65", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 http = "1"
 llm = { workspace = true }
 rand = "0.9"
