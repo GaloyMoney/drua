@@ -39,9 +39,9 @@ impl JobInitializer for LibraryEmbedJobInitializer {
         &self,
         job: &Job,
         _spawner: JobSpawner<Self::Config>,
-    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error>> {
+    ) -> Result<Box<dyn JobRunner>, Box<dyn std::error::Error + Send + Sync>> {
         let config: LibraryEmbedConfig = job.config()?;
-        Ok(Box::new(LibraryEmbedRunner {
+        Ok(super::bounded_runner(LibraryEmbedRunner {
             search: self.search.clone(),
             embedder: Arc::clone(&self.embedder),
             config,
@@ -65,7 +65,7 @@ impl JobRunner for LibraryEmbedRunner {
     async fn run(
         &self,
         _current_job: CurrentJob,
-    ) -> Result<JobCompletion, Box<dyn std::error::Error>> {
+    ) -> Result<JobCompletion, Box<dyn std::error::Error + Send + Sync>> {
         let Some(fields) = self
             .search
             .find_by_id(self.config.doc_id, &self.config.doc_type)

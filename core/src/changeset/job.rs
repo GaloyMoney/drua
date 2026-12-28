@@ -50,7 +50,10 @@ impl ResidentJobInitializer for ChangesetPrPollJobInitializer {
         JobType::new(CHANGESET_PR_POLL_JOB)
     }
 
-    fn init(&self, job: &Job) -> Result<Box<dyn ResidentJobRunner>, Box<dyn std::error::Error>> {
+    fn init(
+        &self,
+        job: &Job,
+    ) -> Result<Box<dyn ResidentJobRunner>, Box<dyn std::error::Error + Send + Sync>> {
         let config: ChangesetPrPollConfig = job.config()?;
         Ok(Box::new(ChangesetPrPollRunner {
             changesets: Arc::clone(&self.changesets),
@@ -74,7 +77,7 @@ impl ResidentJobRunner for ChangesetPrPollRunner {
     async fn run(
         &self,
         _current_job: CurrentJob,
-    ) -> Result<ResidentJobCompletion, Box<dyn std::error::Error>> {
+    ) -> Result<ResidentJobCompletion, Box<dyn std::error::Error + Send + Sync>> {
         if let Err(e) = self.poll_once().await {
             tracing::warn!(error = %e, "changeset.pr_poll: tick failed");
         }
@@ -83,7 +86,7 @@ impl ResidentJobRunner for ChangesetPrPollRunner {
 }
 
 impl ChangesetPrPollRunner {
-    async fn poll_once(&self) -> Result<(), Box<dyn std::error::Error>> {
+    async fn poll_once(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let (Some(github), Some((owner, repo))) = (&self.github, &self.repo_coord) {
             self.reconcile_submitted(github, owner, repo).await?;
         }
@@ -102,7 +105,7 @@ impl ChangesetPrPollRunner {
         github: &GitHubAppTokenProvider,
         owner: &str,
         repo: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let due = self.changesets.list_submitted_with_pr().await?;
         tracing::debug!(
             count = due.len(),

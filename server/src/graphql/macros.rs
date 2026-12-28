@@ -61,13 +61,15 @@ macro_rules! list_with_cursor {
                 let args = es_entity::PaginatedQueryArgs { first, after };
                 let res = $load(args).await?;
                 let mut connection =
-                    async_graphql::types::connection::Connection::new(false, res.has_next_page);
-                connection
-                    .edges
-                    .extend(res.entities.into_iter().map(|entity| {
-                        let cursor = <$cursor>::from(&entity);
-                        async_graphql::types::connection::Edge::new(cursor, <$entity>::from(entity))
-                    }));
+                    async_graphql::types::connection::Connection::new(false, res.has_next_page());
+                let entities = match res.into_page() {
+                    es_entity::Page::Last { entities }
+                    | es_entity::Page::HasNext { entities, .. } => entities,
+                };
+                connection.edges.extend(entities.into_iter().map(|entity| {
+                    let cursor = <$cursor>::from(&entity);
+                    async_graphql::types::connection::Edge::new(cursor, <$entity>::from(entity))
+                }));
                 Ok::<_, async_graphql::Error>(connection)
             },
         )

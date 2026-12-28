@@ -17,12 +17,10 @@ pub enum SpaceEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Space {
     pub id: SpaceId,
     pub slug: String,
-    #[builder(setter(strip_option), default)]
     pub description: Option<String>,
     events: EntityEvents<SpaceEvent>,
 }
@@ -43,7 +41,7 @@ impl core::fmt::Display for Space {
 
 impl TryFromEvents<SpaceEvent> for Space {
     fn try_from_events(events: EntityEvents<SpaceEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = SpaceBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -52,15 +50,15 @@ impl TryFromEvents<SpaceEvent> for Space {
                     slug,
                     description,
                 } => {
-                    builder = builder.id(*id).slug(slug.clone());
+                    builder.id(*id).slug(slug.clone());
                     if let Some(desc) = description {
-                        builder = builder.description(desc.clone());
+                        builder.description(desc.clone());
                     }
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -114,8 +112,13 @@ fn validate_slug(slug: &str) -> Result<(), SpaceError> {
 }
 
 impl IntoEvents<SpaceEvent> for NewSpace {
-    fn into_events(self) -> EntityEvents<SpaceEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<SpaceEvent, FromCaller>,
+    ) -> EntityEvents<SpaceEvent> {
+        builder.initial_events(
             self.id,
             [SpaceEvent::Initialized {
                 id: self.id,
@@ -128,7 +131,7 @@ impl IntoEvents<SpaceEvent> for NewSpace {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
 
     use super::{NewSpace, Space};
 
@@ -139,7 +142,7 @@ mod tests {
             .description("On-call rotation".to_string())
             .build()
             .unwrap();
-        Space::try_from_events(new.into_events()).unwrap()
+        Space::hydrate_from_new(new).unwrap()
     }
 
     #[test]
@@ -156,7 +159,7 @@ mod tests {
             .slug("incidents")
             .build()
             .unwrap();
-        let s = Space::try_from_events(new.into_events()).unwrap();
+        let s = Space::hydrate_from_new(new).unwrap();
         assert_eq!(s.slug, "incidents");
         assert_eq!(s.description, None);
     }

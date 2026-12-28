@@ -6,82 +6,178 @@
       {
         "ordinal": 0,
         "name": "id: AuditEntryId",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "acting_user_id: UserId",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "acting_user_id"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "acting_agent_id: AgentId",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "acting_agent_id"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "on_behalf_of_user_id: UserId",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "on_behalf_of_user_id"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "workflow_run_id: WorkflowRunId",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "workflow_run_id"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "resource_ids: serde_json::Value",
-        "type_info": "Jsonb"
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "resource_ids"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "entrypoint",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "entrypoint"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "interaction_type",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "interaction_type"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "action",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "action"
+          }
+        }
       },
       {
         "ordinal": 9,
         "name": "metadata: serde_json::Value",
-        "type_info": "Jsonb"
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "metadata"
+          }
+        }
       },
       {
         "ordinal": 10,
         "name": "outcome",
-        "type_info": "Varchar"
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "outcome"
+          }
+        }
       },
       {
         "ordinal": 11,
         "name": "error",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "error"
+          }
+        }
       },
       {
         "ordinal": 12,
         "name": "error_message",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "error_message"
+          }
+        }
       },
       {
         "ordinal": 13,
         "name": "duration_ms",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "duration_ms"
+          }
+        }
       },
       {
         "ordinal": 14,
         "name": "tokens_returned",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "tokens_returned"
+          }
+        }
       },
       {
         "ordinal": 15,
         "name": "recorded_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "audit_entries",
+            "name": "recorded_at"
+          }
+        }
       }
     ],
     "parameters": {

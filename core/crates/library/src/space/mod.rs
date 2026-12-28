@@ -439,20 +439,25 @@ impl Spaces {
     pub async fn list_all(&self) -> Result<Vec<Space>, SpaceError> {
         use es_entity::ListDirection;
         let mut out = Vec::new();
-        let mut after = None;
+        let mut query = es_entity::PaginatedQueryArgs {
+            first: 200,
+            after: None,
+        };
         loop {
             let page = self
                 .repo
-                .list_by_slug(
-                    es_entity::PaginatedQueryArgs { first: 200, after },
-                    ListDirection::Ascending,
-                )
+                .list_by_slug(query, ListDirection::Ascending)
                 .await?;
-            out.extend(page.entities);
-            if !page.has_next_page {
-                break;
+            match page.into_page() {
+                es_entity::Page::Last { entities } => {
+                    out.extend(entities);
+                    break;
+                }
+                es_entity::Page::HasNext { entities, next } => {
+                    out.extend(entities);
+                    query = next.into();
+                }
             }
-            after = page.end_cursor;
         }
         Ok(out)
     }

@@ -2,20 +2,14 @@ use thiserror::Error;
 
 use crate::auth::error::AuthorizationError;
 
-use super::repo::{
-    SkillColumn, SkillCreateError, SkillFindError, SkillModifyError, SkillQueryError,
-};
+use super::repo::SkillConstraintViolation;
 
 #[derive(Error, Debug)]
 pub enum SkillError {
-    #[error("SkillError - Create: {0}")]
-    Create(SkillCreateError),
-    #[error("SkillError - Modify: {0}")]
-    Modify(SkillModifyError),
-    #[error("SkillError - Find: {0}")]
-    Find(#[from] SkillFindError),
-    #[error("SkillError - Query: {0}")]
-    Query(#[from] SkillQueryError),
+    #[error("SkillError - Write: {0}")]
+    Write(es_entity::RepoWriteError<SkillConstraintViolation>),
+    #[error("SkillError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
     #[error("SkillError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
     #[error("SkillError - SandboxLookup: {0}")]
@@ -48,30 +42,21 @@ pub enum SkillError {
     DuplicateName(String),
 }
 
-impl From<SkillCreateError> for SkillError {
-    fn from(e: SkillCreateError) -> Self {
-        if let SkillCreateError::ConstraintViolation { column, value, .. } = &e {
-            if matches!(
-                column,
-                Some(SkillColumn::Name | SkillColumn::ProjectId | SkillColumn::SpaceId)
-            ) {
-                return SkillError::DuplicateName(value.clone().unwrap_or_default());
+impl From<es_entity::RepoWriteError<SkillConstraintViolation>> for SkillError {
+    fn from(error: es_entity::RepoWriteError<SkillConstraintViolation>) -> Self {
+        use es_entity::errlanes::Fail::Rejected;
+        use SkillConstraintViolation::*;
+        match error {
+            Rejected(IdxSkillsGlobalName(conflict)) => {
+                Self::DuplicateName(conflict.attempted.unwrap_or_default())
             }
-        }
-        SkillError::Create(e)
-    }
-}
-
-impl From<SkillModifyError> for SkillError {
-    fn from(e: SkillModifyError) -> Self {
-        if let SkillModifyError::ConstraintViolation { column, value, .. } = &e {
-            if matches!(
-                column,
-                Some(SkillColumn::Name | SkillColumn::ProjectId | SkillColumn::SpaceId)
-            ) {
-                return SkillError::DuplicateName(value.clone().unwrap_or_default());
+            Rejected(IdxSkillsProjectName(conflict)) => {
+                Self::DuplicateName(conflict.attempted.map(|key| key.name).unwrap_or_default())
             }
+            Rejected(IdxSkillsSpaceName(conflict)) => {
+                Self::DuplicateName(conflict.attempted.map(|key| key.name).unwrap_or_default())
+            }
+            other => Self::Write(other),
         }
-        SkillError::Modify(e)
     }
 }

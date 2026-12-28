@@ -1,4 +1,4 @@
-use super::repo::{NoteCreateError, NoteFindError, NoteModifyError, NoteQueryError};
+use super::repo::NoteConstraintViolation;
 
 /// Maximum allowed length for note content in characters.
 pub const MAX_NOTE_CONTENT_LEN: usize = 4000;
@@ -7,14 +7,10 @@ pub const MAX_NOTE_CONTENT_LEN: usize = 4000;
 pub enum NoteError {
     #[error("NoteError - ContentTooLarge: content is {0} chars, max {MAX_NOTE_CONTENT_LEN}")]
     ContentTooLarge(usize),
-    #[error("NoteError - Create: {0}")]
-    Create(#[from] NoteCreateError),
-    #[error("NoteError - Modify: {0}")]
-    Modify(#[from] NoteModifyError),
-    #[error("NoteError - Find: {0}")]
-    Find(#[from] NoteFindError),
-    #[error("NoteError - Query: {0}")]
-    Query(#[from] NoteQueryError),
+    #[error("NoteError - Write: {0}")]
+    Write(#[from] es_entity::RepoWriteError<NoteConstraintViolation>),
+    #[error("NoteError - Repository: {0}")]
+    Repository(#[from] es_entity::RepoFault),
     #[error("NoteError - Sqlx: {0}")]
     Sqlx(#[from] sqlx::Error),
     #[error("NoteError - Authorization: {0}")]

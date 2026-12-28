@@ -54,7 +54,7 @@ impl Query {
         let (app, sub) = app_and_sub_from_ctx!(ctx);
         match app.agents().find_by_id(sub, id).await {
             Ok(agent) => Ok(Some(Agent::from(agent))),
-            Err(drua_core::agent::AgentError::Find(_)) => Ok(None),
+            Err(drua_core::agent::AgentError::NotFound) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -67,7 +67,7 @@ impl Query {
         let (app, sub) = app_and_sub_from_ctx!(ctx);
         match app.projects().find_by_id(sub, id).await {
             Ok(project) => Ok(Some(Project::from(project))),
-            Err(drua_core::project::ProjectError::Find(_)) => Ok(None),
+            Err(drua_core::project::ProjectError::NotFound) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -93,7 +93,7 @@ impl Query {
         let (app, sub) = app_and_sub_from_ctx!(ctx);
         match app.workflows().find_by_id(sub, id).await {
             Ok(definition) => Ok(Some(WorkflowDefinition::from(definition))),
-            Err(drua_core::workflow::WorkflowError::DefinitionFind(_)) => Ok(None),
+            Err(drua_core::workflow::WorkflowError::DefinitionNotFound) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -120,7 +120,7 @@ impl Query {
         let (app, sub) = app_and_sub_from_ctx!(ctx);
         match app.workflows().find_run_by_id(sub, id).await {
             Ok(run) => Ok(Some(WorkflowRun::from(run))),
-            Err(drua_core::workflow::WorkflowError::RunFind(_)) => Ok(None),
+            Err(drua_core::workflow::WorkflowError::RunNotFound) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -160,7 +160,7 @@ impl Query {
         let (app, sub) = app_and_sub_from_ctx!(ctx);
         match app.sandboxes().find_by_id(sub, id).await {
             Ok(sb) => Ok(Some(Sandbox::from(sb))),
-            Err(drua_core::sandbox::SandboxError::Find(_)) => Ok(None),
+            Err(drua_core::sandbox::SandboxError::NotFound) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }

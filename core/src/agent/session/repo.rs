@@ -8,6 +8,7 @@ use super::{entity::*, thread::*, AgentSessionId};
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "AgentSession",
+    id(source = caller),
     columns(agent_id(ty = "AgentId")),
     delete = "soft_without_queries"
 )]
@@ -31,6 +32,7 @@ impl AgentSessionRepo {
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "SessionThread",
+    id(source = caller),
     columns(session_id(ty = "AgentSessionId", update(persist = false), parent)),
     delete = "soft_without_queries"
 )]

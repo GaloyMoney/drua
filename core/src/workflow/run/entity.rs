@@ -192,32 +192,25 @@ pub enum SpaceWritesOutcome {
     Discarded { reason: String },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct WorkflowRun {
     pub id: WorkflowRunId,
     pub definition_id: WorkflowDefinitionId,
     pub project_id: ProjectId,
     pub trigger_context: serde_json::Value,
     pub steps_snapshot: Vec<WorkflowStepDef>,
-    #[builder(default = "WorkflowRunState::Pending")]
     pub state: WorkflowRunState,
-    #[builder(default)]
     pub completed_at: Option<DateTime<Utc>>,
-    #[builder(default)]
+    #[es_entity(default)]
     pub step_results: Vec<StepResult>,
-    #[builder(default)]
     pub changeset: Option<ChangesetId>,
-    #[builder(default)]
     pub changeset_on_failure: Option<SpaceWritesFailure>,
     /// The most recently closed draft's id and outcome — unlike
     /// `changeset`/`changeset_on_failure` (cleared on close so the
     /// idempotency check in `changeset_closed` works), this is kept
     /// around for the run's own final output (OQ-12,
     /// handoff-space-changesets-followups-2026-09-28.md).
-    #[builder(default)]
     pub last_changeset_id: Option<ChangesetId>,
-    #[builder(default)]
     pub last_changeset_outcome: Option<SpaceWritesOutcome>,
     events: EntityEvents<WorkflowRunEvent>,
 }
@@ -624,7 +617,7 @@ impl TryFromEvents<WorkflowRunEvent> for WorkflowRun {
     fn try_from_events(
         events: EntityEvents<WorkflowRunEvent>,
     ) -> Result<Self, EntityHydrationError> {
-        let mut builder = WorkflowRunBuilder::default();
+        let mut builder = Self::hydrator();
         let mut state = WorkflowRunState::Pending;
         let mut completed_at: Option<DateTime<Utc>> = None;
         let mut results: Vec<StepResult> = Vec::new();
@@ -642,7 +635,7 @@ impl TryFromEvents<WorkflowRunEvent> for WorkflowRun {
                     trigger_context,
                     steps_snapshot,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .definition_id(*definition_id)
                         .project_id(*project_id)
@@ -794,14 +787,14 @@ impl TryFromEvents<WorkflowRunEvent> for WorkflowRun {
             }
         }
 
-        builder = builder.state(state).step_results(results);
-        builder = builder.completed_at(completed_at);
-        builder = builder.changeset(changeset);
-        builder = builder.changeset_on_failure(changeset_on_failure);
-        builder = builder.last_changeset_id(last_changeset_id);
-        builder = builder.last_changeset_outcome(last_changeset_outcome);
+        builder.state(state).step_results(results);
+        builder.maybe_completed_at(completed_at);
+        builder.maybe_changeset(changeset);
+        builder.maybe_changeset_on_failure(changeset_on_failure);
+        builder.maybe_last_changeset_id(last_changeset_id);
+        builder.maybe_last_changeset_outcome(last_changeset_outcome);
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -829,8 +822,13 @@ impl NewWorkflowRun {
 }
 
 impl IntoEvents<WorkflowRunEvent> for NewWorkflowRun {
-    fn into_events(self) -> EntityEvents<WorkflowRunEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<WorkflowRunEvent, FromCaller>,
+    ) -> EntityEvents<WorkflowRunEvent> {
+        builder.initial_events(
             self.id,
             [WorkflowRunEvent::Initialized {
                 id: self.id,
@@ -845,6 +843,7 @@ impl IntoEvents<WorkflowRunEvent> for NewWorkflowRun {
 
 #[cfg(test)]
 mod tests {
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
     use serde_json::json;
 
     use super::super::super::definition::default_output_schema;
@@ -872,7 +871,7 @@ mod tests {
             .steps_snapshot(step_names.iter().map(|n| sample_step(n)).collect())
             .build()
             .unwrap();
-        WorkflowRun::try_from_events(new.into_events()).unwrap()
+        WorkflowRun::hydrate_from_new(new).unwrap()
     }
 
     fn start(run: &mut WorkflowRun, name: &str) {

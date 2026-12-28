@@ -428,7 +428,7 @@ impl Sessions {
         operation: message::SandboxOperation,
         workspace_text: Option<String>,
     ) -> Result<AgentSessionResponse, AgentSessionError> {
-        let mut session = self.repo.find_by_agent_id_in_op(op, agent_id).await?;
+        let mut session = self.repo.find_by_agent_id_in_op(&mut *op, agent_id).await?;
         let response = session.add_sandbox_notification(sandbox_name, operation, workspace_text)?;
         self.repo.update_in_op(op, &mut session).await?;
         Ok(response)
@@ -444,7 +444,7 @@ impl Sessions {
         agent_id: AgentId,
         block: message::SystemBlock,
     ) -> Result<es_entity::Idempotent<()>, AgentSessionError> {
-        let mut session = self.repo.find_by_agent_id_in_op(op, agent_id).await?;
+        let mut session = self.repo.find_by_agent_id_in_op(&mut *op, agent_id).await?;
         let outcome = session.push_system_block(block);
         if outcome.did_execute() {
             self.repo.update_in_op(op, &mut session).await?;
@@ -591,7 +591,7 @@ impl Sessions {
         agent_id: AgentId,
         detach: Option<(String, message::SandboxOperation)>,
     ) -> Result<(), AgentSessionError> {
-        let mut session = self.repo.find_by_agent_id_in_op(op, agent_id).await?;
+        let mut session = self.repo.find_by_agent_id_in_op(&mut *op, agent_id).await?;
         if let Some((sandbox_name, operation)) = detach {
             // Session is about to be deleted; the workspace-clear event the
             // detach emits is moot, but we still go through the same path to

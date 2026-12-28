@@ -72,31 +72,25 @@ pub enum WorkflowDefinitionEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct WorkflowDefinition {
     pub id: WorkflowDefinitionId,
     pub project_id: ProjectId,
-    #[builder(default)]
     pub project_name: Option<String>,
     pub name: String,
-    #[builder(default)]
     pub description: Option<String>,
     pub trigger: WorkflowTrigger,
     pub steps: Vec<WorkflowStepDef>,
-    #[builder(default)]
+    #[es_entity(default)]
     pub sandboxes: Vec<WorkflowSandboxDecl>,
     /// Per-step `model_chain` wins; both fall through to role/config.
-    #[builder(default)]
     pub model_chain: Option<ModelChain>,
     /// Per-step `compaction` wins; both fall through to role config.
     /// From the workflow YAML's top-level `compaction:` key; kept in
     /// sync with the file via [`Self::update_from_library`].
-    #[builder(default)]
     pub compaction: Option<CompactionOverride>,
-    #[builder(default)]
     pub(crate) original_path: Option<String>,
-    #[builder(default)]
+    #[es_entity(default)]
     pub space_writes: SpaceWritesDecl,
     events: EntityEvents<WorkflowDefinitionEvent>,
 }
@@ -405,7 +399,7 @@ impl TryFromEvents<WorkflowDefinitionEvent> for WorkflowDefinition {
     fn try_from_events(
         events: EntityEvents<WorkflowDefinitionEvent>,
     ) -> Result<Self, EntityHydrationError> {
-        let mut builder = WorkflowDefinitionBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -424,18 +418,18 @@ impl TryFromEvents<WorkflowDefinitionEvent> for WorkflowDefinition {
                     space_writes,
                     ..
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .project_id(*project_id)
-                        .project_name(project_name.clone())
+                        .maybe_project_name(project_name.clone())
                         .name(name.clone())
-                        .description(description.clone())
+                        .maybe_description(description.clone())
                         .trigger(trigger.clone())
                         .steps(steps.clone())
                         .sandboxes(sandboxes.clone())
-                        .model_chain(model_chain.clone())
-                        .compaction(compaction.clone())
-                        .original_path(original_path.clone())
+                        .maybe_model_chain(model_chain.clone())
+                        .maybe_compaction(compaction.clone())
+                        .maybe_original_path(original_path.clone())
                         .space_writes(space_writes.clone());
                 }
                 WorkflowDefinitionEvent::Updated {
@@ -450,34 +444,34 @@ impl TryFromEvents<WorkflowDefinitionEvent> for WorkflowDefinition {
                     ..
                 } => {
                     if let Some(n) = name {
-                        builder = builder.name(n.clone());
+                        builder.name(n.clone());
                     }
                     if let Some(d) = description {
-                        builder = builder.description(Some(d.clone()));
+                        builder.maybe_description(Some(d.clone()));
                     }
                     if let Some(t) = trigger {
-                        builder = builder.trigger(t.clone());
+                        builder.trigger(t.clone());
                     }
                     if let Some(s) = steps {
-                        builder = builder.steps(s.clone());
+                        builder.steps(s.clone());
                     }
                     if let Some(s) = sandboxes {
-                        builder = builder.sandboxes(s.clone());
+                        builder.sandboxes(s.clone());
                     }
                     if let Some(mc) = model_chain {
-                        builder = builder.model_chain(mc.clone());
+                        builder.maybe_model_chain(mc.clone());
                     }
                     if let Some(c) = compaction {
-                        builder = builder.compaction(c.clone());
+                        builder.maybe_compaction(c.clone());
                     }
                     if let Some(sw) = space_writes {
-                        builder = builder.space_writes(sw.clone());
+                        builder.space_writes(sw.clone());
                     }
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -524,8 +518,13 @@ impl NewWorkflowDefinition {
 }
 
 impl IntoEvents<WorkflowDefinitionEvent> for NewWorkflowDefinition {
-    fn into_events(self) -> EntityEvents<WorkflowDefinitionEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<WorkflowDefinitionEvent, FromCaller>,
+    ) -> EntityEvents<WorkflowDefinitionEvent> {
+        builder.initial_events(
             self.id,
             [WorkflowDefinitionEvent::Initialized {
                 id: self.id,
@@ -547,6 +546,8 @@ impl IntoEvents<WorkflowDefinitionEvent> for NewWorkflowDefinition {
 
 #[cfg(test)]
 mod tests {
+    use es_entity::testing::{HydrateFromEvents as _, HydrateFromNewCallerSourced as _};
+
     use super::super::definition::default_output_schema;
     use super::*;
 
@@ -576,7 +577,7 @@ mod tests {
             .steps(vec![sample_step()])
             .build()
             .unwrap();
-        WorkflowDefinition::try_from_events(new.into_events()).unwrap()
+        WorkflowDefinition::hydrate_from_new(new).unwrap()
     }
 
     #[test]
@@ -759,8 +760,8 @@ mod tests {
             .map(|e| serde_json::to_value(e).unwrap())
             .map(|v| serde_json::from_value(v).unwrap())
             .collect();
-        let round_tripped = EntityEvents::init(*events.id(), round_tripped);
-        let hydrated = WorkflowDefinition::try_from_events(round_tripped).unwrap();
+        let hydrated =
+            WorkflowDefinition::hydrate_from_events(*events.id(), round_tripped).unwrap();
         assert_eq!(
             hydrated.compaction, None,
             "clear must survive the JSON round-trip, not revert to the prior override"
@@ -780,7 +781,7 @@ mod tests {
             .steps(vec![sample_step()])
             .build()
             .unwrap();
-        let def = WorkflowDefinition::try_from_events(new.into_events()).unwrap();
+        let def = WorkflowDefinition::hydrate_from_new(new).unwrap();
         match &def.trigger {
             WorkflowTrigger::Cron {
                 schedule, timezone, ..
@@ -878,7 +879,7 @@ mod tests {
             }])
             .build()
             .unwrap();
-        let def = WorkflowDefinition::try_from_events(new.into_events()).unwrap();
+        let def = WorkflowDefinition::hydrate_from_new(new).unwrap();
         assert_eq!(def.sandboxes.len(), 1);
         assert!(matches!(
             &def.sandboxes[0],

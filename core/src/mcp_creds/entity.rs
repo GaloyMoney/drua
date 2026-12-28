@@ -21,15 +21,13 @@ pub enum McpCredsEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct McpCreds {
     pub id: McpCredsId,
     pub owner: McpCredsOwner,
     pub name: String,
     pub(crate) token_hash: String,
     pub scopes: Vec<AuthScope>,
-    #[builder(setter(strip_option), default)]
     pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
     events: EntityEvents<McpCredsEvent>,
 }
@@ -71,7 +69,7 @@ impl core::fmt::Display for McpCreds {
 
 impl TryFromEvents<McpCredsEvent> for McpCreds {
     fn try_from_events(events: EntityEvents<McpCredsEvent>) -> Result<Self, EntityHydrationError> {
-        let mut builder = McpCredsBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -82,7 +80,7 @@ impl TryFromEvents<McpCredsEvent> for McpCreds {
                     token_hash,
                     scopes,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .owner(owner.clone())
                         .name(name.clone())
@@ -90,12 +88,12 @@ impl TryFromEvents<McpCredsEvent> for McpCreds {
                         .scopes(scopes.clone());
                 }
                 McpCredsEvent::Revoked { revoked_at } => {
-                    builder = builder.revoked_at(*revoked_at);
+                    builder.revoked_at(*revoked_at);
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -121,8 +119,13 @@ impl NewMcpCreds {
 }
 
 impl IntoEvents<McpCredsEvent> for NewMcpCreds {
-    fn into_events(self) -> EntityEvents<McpCredsEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<McpCredsEvent, FromCaller>,
+    ) -> EntityEvents<McpCredsEvent> {
+        builder.initial_events(
             self.id,
             [McpCredsEvent::Initialized {
                 id: self.id,
@@ -137,7 +140,8 @@ impl IntoEvents<McpCredsEvent> for NewMcpCreds {
 
 #[cfg(test)]
 mod tests {
-    use es_entity::{Idempotent, IntoEvents as _, TryFromEvents as _};
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
+    use es_entity::Idempotent;
 
     use crate::primitives::{AuthScope, McpCredsId, McpCredsOwner, UserId};
 
@@ -155,7 +159,7 @@ mod tests {
             .build()
             .unwrap();
 
-        McpCreds::try_from_events(new.into_events()).unwrap()
+        McpCreds::hydrate_from_new(new).unwrap()
     }
 
     #[test]

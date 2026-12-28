@@ -24,8 +24,7 @@ pub enum ProjectSecretEvent {
     },
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct ProjectSecret {
     pub id: ProjectSecretId,
     pub project_id: ProjectId,
@@ -69,7 +68,7 @@ impl TryFromEvents<ProjectSecretEvent> for ProjectSecret {
     fn try_from_events(
         events: EntityEvents<ProjectSecretEvent>,
     ) -> Result<Self, EntityHydrationError> {
-        let mut builder = ProjectSecretBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -80,7 +79,7 @@ impl TryFromEvents<ProjectSecretEvent> for ProjectSecret {
                     secret_type,
                     encrypted_value,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .project_id(*project_id)
                         .name(name.clone())
@@ -88,12 +87,12 @@ impl TryFromEvents<ProjectSecretEvent> for ProjectSecret {
                         .encrypted_value(encrypted_value.clone());
                 }
                 ProjectSecretEvent::ValueUpdated { encrypted_value } => {
-                    builder = builder.encrypted_value(encrypted_value.clone());
+                    builder.encrypted_value(encrypted_value.clone());
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -118,8 +117,13 @@ impl NewProjectSecret {
 }
 
 impl IntoEvents<ProjectSecretEvent> for NewProjectSecret {
-    fn into_events(self) -> EntityEvents<ProjectSecretEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<ProjectSecretEvent, FromCaller>,
+    ) -> EntityEvents<ProjectSecretEvent> {
+        builder.initial_events(
             self.id,
             [ProjectSecretEvent::Initialized {
                 id: self.id,
@@ -134,6 +138,8 @@ impl IntoEvents<ProjectSecretEvent> for NewProjectSecret {
 
 #[cfg(test)]
 mod tests {
+    use es_entity::testing::HydrateFromNewCallerSourced as _;
+
     use super::*;
     use crate::encryption::EncryptionKey;
 
@@ -153,7 +159,7 @@ mod tests {
     }
 
     fn hydrate(new: NewProjectSecret) -> ProjectSecret {
-        ProjectSecret::try_from_events(new.into_events()).expect("hydrate")
+        ProjectSecret::hydrate_from_new(new).expect("hydrate")
     }
 
     #[test]

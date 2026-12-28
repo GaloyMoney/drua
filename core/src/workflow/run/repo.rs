@@ -9,6 +9,7 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "WorkflowRun",
+    id(source = caller),
     columns(
         project_id(ty = "ProjectId", list_for(by(created_at))),
         definition_id(ty = "WorkflowDefinitionId", list_for(by(created_at))),

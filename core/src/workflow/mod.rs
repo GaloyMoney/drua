@@ -12,6 +12,7 @@ pub mod yaml;
 
 pub use importer::WorkflowsImporter;
 
+use crate::pagination::PageExt as _;
 use std::sync::Arc;
 
 use drua_library::{CommitAttribution, WriteOp};
@@ -1116,7 +1117,11 @@ impl Workflows {
         sub: &AuthSubject,
         id: WorkflowDefinitionId,
     ) -> Result<WorkflowDefinition, WorkflowError> {
-        let workflow = self.repo.find_by_id(id).await?;
+        let workflow = self
+            .repo
+            .maybe_find_by_id(id)
+            .await?
+            .ok_or(WorkflowError::DefinitionNotFound)?;
         sub.can(
             AuthVerb::Read,
             AuthResource::Workflow(workflow.project_id, Some(workflow.id)),
@@ -1153,7 +1158,7 @@ impl Workflows {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     /// Spawns the executor as a job and returns the run synchronously.
@@ -1203,7 +1208,7 @@ impl Workflows {
             after: None,
         };
         loop {
-            let mut result = self
+            let result = self
                 .repo
                 .list_for_provider_by_created_at(
                     Some(provider.to_string()),
@@ -1212,13 +1217,9 @@ impl Workflows {
                 )
                 .await?;
 
-            // `into_next_query` needs `entities.len()` intact, so read
-            // pagination fields before draining `entities` below.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
+            let (entities, next) = result.into_parts();
 
-            for defn in result.entities.drain(..) {
+            for defn in entities {
                 let def_id = defn.id;
                 match self
                     .trigger_run_for_definition(defn, trigger_context.clone())
@@ -1239,13 +1240,8 @@ impl Workflows {
                 }
             }
 
-            if !has_next_page {
-                break;
-            }
-            query = es_entity::PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let Some(next) = next else { break };
+            query = next;
         }
 
         Ok(ProviderFanOutResult {
@@ -1270,7 +1266,7 @@ impl Workflows {
             after: None,
         };
         loop {
-            let mut result = self
+            let result = self
                 .run_repo
                 .list_for_state_by_created_at(
                     WorkflowRunState::WaitingForEvent,
@@ -1279,13 +1275,9 @@ impl Workflows {
                 )
                 .await?;
 
-            // `into_next_query` needs `entities.len()` intact, so read
-            // pagination fields before draining `entities` below.
-            let has_next_page = result.has_next_page;
-            let next_first = result.entities.len();
-            let next_after = result.end_cursor.take();
+            let (entities, next) = result.into_parts();
 
-            for mut run in result.entities.drain(..) {
+            for mut run in entities {
                 let wait_step_name = match run.current_wait_step() {
                     Some(sr) => sr.name.clone(),
                     None => continue,
@@ -1362,13 +1354,8 @@ impl Workflows {
                 }
             }
 
-            if !has_next_page {
-                break;
-            }
-            query = es_entity::PaginatedQueryArgs {
-                first: next_first,
-                after: next_after,
-            };
+            let Some(next) = next else { break };
+            query = next;
         }
         Ok(resumed)
     }
@@ -1491,7 +1478,7 @@ impl Workflows {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     #[instrument(name = "core.workflow.find_run_by_id", skip_all)]
@@ -1500,7 +1487,11 @@ impl Workflows {
         sub: &AuthSubject,
         run_id: WorkflowRunId,
     ) -> Result<WorkflowRun, WorkflowError> {
-        let run = self.run_repo.find_by_id(run_id).await?;
+        let run = self
+            .run_repo
+            .maybe_find_by_id(run_id)
+            .await?
+            .ok_or(WorkflowError::RunNotFound)?;
         sub.can(
             AuthVerb::Read,
             AuthResource::Workflow(run.project_id, Some(run.definition_id)),

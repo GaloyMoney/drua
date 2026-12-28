@@ -4,6 +4,7 @@ pub mod file;
 pub mod importer;
 pub(crate) mod repo;
 
+use crate::pagination::PageExt as _;
 use drua_library::{CommitAttribution, SearchHit, WriteOp};
 use es_entity::AtomicOperation;
 use tracing::instrument;
@@ -315,7 +316,11 @@ impl Notes {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities.into_iter().filter(|n| n.pinned).collect())
+        Ok(result
+            .into_entities()
+            .into_iter()
+            .filter(|n| n.pinned)
+            .collect())
     }
 
     #[instrument(name = "note.find_by_id", skip(self))]
@@ -396,7 +401,7 @@ impl Notes {
                 es_entity::ListDirection::Descending,
             )
             .await?;
-        Ok(result.entities)
+        Ok(result.into_entities())
     }
 
     /// Soft-deletes the note row and enqueues a [`WriteOp::DeleteFile`]
@@ -566,7 +571,7 @@ impl Notes {
                 es_entity::ListDirection::Descending,
             )
             .await?
-            .entities;
+            .into_entities();
 
         let mut space_notes: Vec<Note> = Vec::new();
         for space_id in &scope.mounted_space_ids {
@@ -581,7 +586,7 @@ impl Notes {
                     es_entity::ListDirection::Descending,
                 )
                 .await?;
-            space_notes.extend(res.entities);
+            space_notes.extend(res.into_entities());
         }
 
         if project_notes.is_empty() && space_notes.is_empty() {

@@ -9,13 +9,14 @@ use super::entity::*;
 #[derive(EsRepo, Clone)]
 #[es_repo(
     entity = "Note",
+    id(source = caller),
     columns(
         project_id(ty = "Option<ProjectId>", list_for(by(created_at))),
         space_id(ty = "Option<SpaceId>", list_for(by(created_at))),
         path(ty = "String"),
     ),
     delete = "soft",
-    post_persist_hook(method = "sync_to_library", error = "drua_library::LibraryError")
+    post_persist_hook = "sync_to_library"
 )]
 pub struct NoteRepo {
     #[allow(dead_code)]
@@ -71,7 +72,7 @@ impl NoteRepo {
         op: &mut OP,
         entity: &Note,
         mut new_events: es_entity::LastPersisted<'_, NoteEvent>,
-    ) -> Result<(), drua_library::LibraryError> {
+    ) -> Result<(), es_entity::RepoFault> {
         let has_content = new_events
             .clone()
             .any(|p| <Note as drua_library::LibrarySynced>::is_content_event(&p.event));
@@ -79,14 +80,16 @@ impl NoteRepo {
             return self
                 .library
                 .sync_entity_in_op(op, entity, &mut new_events)
-                .await;
+                .await
+                .map_err(drua_library::LibraryError::into_repo_fault);
         }
         if new_events.any(|p| matches!(&p.event, NoteEvent::PathChanged { .. })) {
             use drua_library::LibrarySynced;
             self.library
                 .search()
                 .upsert_in_op(op, &entity.searchable_fields())
-                .await?;
+                .await
+                .map_err(drua_library::LibraryError::into_repo_fault)?;
         }
         Ok(())
     }
