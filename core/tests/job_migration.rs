@@ -99,8 +99,126 @@ async fn refuses_unclassified_legacy_failure(pool: PgPool) -> anyhow::Result<()>
 #[sqlx::test(migrations = false)]
 async fn refuses_persistent_events_without_commit_order(pool: PgPool) -> anyhow::Result<()> {
     seed_old_job(&pool).await?;
+    let inactive_id = seed_inactive_errored_job(&pool).await?;
     sqlx::query("INSERT INTO persistent_outbox_events (payload) VALUES ('{}')")
         .execute(&pool)
         .await?;
-    assert_refused(&pool, "Cannot infer commit order").await
+    assert_refused(&pool, "Cannot infer commit order").await?;
+    let still_present: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1)")
+            .bind(inactive_id)
+            .fetch_one(&pool)
+            .await?;
+    assert!(still_present);
+    Ok(())
+}
+
+async fn seed_inactive_errored_job(pool: &PgPool) -> anyhow::Result<uuid::Uuid> {
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (id, job_type) VALUES (gen_random_uuid(), 'workflow.execute-run') RETURNING id",
+    )
+    .fetch_one(pool)
+    .await?;
+    sqlx::query(
+        r#"INSERT INTO job_events (id, sequence, event_type, event) VALUES
+        ($1, 1, 'initialized', jsonb_build_object(
+            'type', 'initialized', 'id', $1::uuid, 'job_type', 'workflow.execute-run',
+            'config', '{}'::jsonb, 'tracing_context', null)),
+        ($1, 2, 'execution_errored', '{"type":"execution_errored","error":"old failure"}'::jsonb),
+        ($1, 3, 'job_completed', '{"type":"job_completed"}'::jsonb)"#,
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO job_execution_states (id, execution_state_json) VALUES ($1, '{\"stale\":true}')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+#[sqlx::test(migrations = false)]
+async fn prunes_inactive_legacy_failures_while_keeping_active_and_resident_jobs(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    let active_id = seed_old_job(&pool).await?;
+    let inactive_id = seed_inactive_errored_job(&pool).await?;
+    let resident_id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (id, job_type, resident) VALUES (gen_random_uuid(), 'library.sync', true) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query(
+        r#"INSERT INTO job_events (id, sequence, event_type, event) VALUES
+        ($1, 1, 'initialized', jsonb_build_object(
+            'type', 'initialized', 'id', $1::uuid, 'job_type', 'library.sync',
+            'config', '{}'::jsonb, 'tracing_context', null))"#,
+    )
+    .bind(resident_id)
+    .execute(&pool)
+    .await?;
+
+    MIGRATIONS.run_to(UPGRADE, &pool).await?;
+
+    let inactive_left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM jobs WHERE id = $1)
+              + (SELECT count(*) FROM job_events WHERE id = $1)
+              + (SELECT count(*) FROM job_execution_states WHERE id = $1)",
+    )
+    .bind(inactive_id)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(inactive_left, 0);
+
+    let resident_events: i64 = sqlx::query_scalar("SELECT count(*) FROM job_events WHERE id = $1")
+        .bind(resident_id)
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(resident_events, 1);
+
+    let config = JobSvcConfig::builder().pool(pool.clone()).build()?;
+    let jobs = Jobs::init(config).await?;
+    let snapshot = jobs.handle(active_id).load().await?;
+    assert!(matches!(
+        snapshot.state(),
+        JobStatus::Pending { attempt: 1, .. }
+    ));
+    assert_eq!(
+        snapshot.execution_state::<serde_json::Value>()?,
+        Some(serde_json::json!({"progress":7}))
+    );
+    jobs.shutdown().await?;
+    Ok(())
+}
+
+#[sqlx::test(migrations = false)]
+async fn refuses_resident_job_with_legacy_failure(pool: PgPool) -> anyhow::Result<()> {
+    seed_old_job(&pool).await?;
+    let inactive_id = seed_inactive_errored_job(&pool).await?;
+    let resident_id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (id, job_type, resident) VALUES (gen_random_uuid(), 'library.sync', true) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query(
+        r#"INSERT INTO job_events (id, sequence, event_type, event) VALUES
+        ($1, 1, 'initialized', jsonb_build_object(
+            'type', 'initialized', 'id', $1::uuid, 'job_type', 'library.sync',
+            'config', '{}'::jsonb, 'tracing_context', null)),
+        ($1, 2, 'execution_errored', '{"type":"execution_errored","error":"resident failure"}'::jsonb)"#,
+    )
+    .bind(resident_id)
+    .execute(&pool)
+    .await?;
+
+    assert_refused(&pool, "Legacy Job failures").await?;
+    let inactive_still_present: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1)")
+            .bind(inactive_id)
+            .fetch_one(&pool)
+            .await?;
+    assert!(inactive_still_present);
+    Ok(())
 }
