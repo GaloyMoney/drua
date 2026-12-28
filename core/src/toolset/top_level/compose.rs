@@ -1338,7 +1338,7 @@ mod tests {
     #[test]
     fn tool_output_fetch_compose_value_unwraps_mcp_result_envelope() {
         let mut result =
-            CallToolResult::success(vec![rmcp::model::Content::text("kube-system row")]);
+            CallToolResult::success(vec![rmcp::model::ContentBlock::text("kube-system row")]);
         result.structured_content = Some(serde_json::json!({"result": "kube-system row"}));
 
         assert_eq!(
@@ -1360,7 +1360,7 @@ mod tests {
 
     #[test]
     fn tool_output_fetch_compose_value_keeps_real_result_path_wrapper() {
-        let mut result = CallToolResult::success(vec![rmcp::model::Content::text("inner")]);
+        let mut result = CallToolResult::success(vec![rmcp::model::ContentBlock::text("inner")]);
         result.structured_content = Some(serde_json::json!({"result": "inner"}));
 
         assert_eq!(
@@ -1372,7 +1372,7 @@ mod tests {
     #[test]
     fn tool_output_fetch_compose_value_unwraps_array_root_path_wrapper() {
         let mut result =
-            CallToolResult::success(vec![rmcp::model::Content::text(r#"{"body":"inner"}"#)]);
+            CallToolResult::success(vec![rmcp::model::ContentBlock::text(r#"{"body":"inner"}"#)]);
         result.structured_content = Some(serde_json::json!({
             "result": [{"body": "inner"}],
         }));

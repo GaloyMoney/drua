@@ -12,8 +12,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ErrorCode, ErrorData, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool,
+    CallToolRequestParams, CallToolResponse, ErrorCode, ErrorData, ListToolsResult,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::{
@@ -41,9 +41,10 @@ impl McpGateway {
     /// an ingress controller that already enforces the correct hostname.
     /// Authentication (Bearer token) is required for all MCP operations.
     pub fn service(app: App) -> StreamableHttpService<Self, LocalSessionManager> {
-        let mut config = StreamableHttpServerConfig::default().disable_allowed_hosts();
-        config.stateful_mode = false;
-        config.json_response = true;
+        let config = StreamableHttpServerConfig::default()
+            .disable_allowed_hosts()
+            .with_legacy_session_mode(false)
+            .with_json_response(true);
 
         StreamableHttpService::new(
             move || Ok(McpGateway::new(app.clone())),
@@ -138,12 +139,12 @@ fn is_unsigned_integer_format(format: &str) -> bool {
 }
 
 impl ServerHandler for McpGateway {
-    fn get_info(&self) -> ServerInfo {
+    fn get_info(&self) -> ServerConfig {
         let instructions = format!(
             "Drua MCP Gateway\n\n{}",
             self.app.toolsets().mcp_gateway_info()
         );
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_instructions(instructions)
     }
 
@@ -159,18 +160,14 @@ impl ServerHandler for McpGateway {
             .top_level_tool_arcs(auth)
             .map(|t| to_mcp_tool(t.as_ref()))
             .collect();
-        Ok(ListToolsResult {
-            tools,
-            next_cursor: None,
-            meta: None,
-        })
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
         ctx: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
+    ) -> Result<CallToolResponse, ErrorData> {
         let auth = Self::assert_can_see_server(&ctx)?;
         let name = request.name.as_ref();
 
@@ -178,6 +175,7 @@ impl ServerHandler for McpGateway {
             .toolsets()
             .call_top_level_tool(auth, name, request.arguments)
             .await
+            .map(CallToolResponse::from)
             .map_err(|e| {
                 ErrorData::new(
                     ErrorCode::INTERNAL_ERROR,

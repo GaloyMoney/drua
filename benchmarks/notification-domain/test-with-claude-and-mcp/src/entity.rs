@@ -19,8 +19,7 @@ pub enum NotificationEvent {
     Dismissed,
 }
 
-#[derive(EsEntity, Builder)]
-#[builder(pattern = "owned", build_fn(error = "EntityHydrationError"))]
+#[derive(EsEntity)]
 pub struct Notification {
     pub id: NotificationId,
     pub title: String,
@@ -72,7 +71,7 @@ impl TryFromEvents<NotificationEvent> for Notification {
     fn try_from_events(
         events: EntityEvents<NotificationEvent>,
     ) -> Result<Self, EntityHydrationError> {
-        let mut builder = NotificationBuilder::default();
+        let mut builder = Self::hydrator();
 
         for event in events.iter_all() {
             match event {
@@ -82,7 +81,7 @@ impl TryFromEvents<NotificationEvent> for Notification {
                     body,
                     recipient,
                 } => {
-                    builder = builder
+                    builder
                         .id(*id)
                         .title(title.clone())
                         .body(body.clone())
@@ -90,15 +89,15 @@ impl TryFromEvents<NotificationEvent> for Notification {
                         .status(NotificationStatus::Unread);
                 }
                 NotificationEvent::MarkedAsRead => {
-                    builder = builder.status(NotificationStatus::Read);
+                    builder.status(NotificationStatus::Read);
                 }
                 NotificationEvent::Dismissed => {
-                    builder = builder.status(NotificationStatus::Dismissed);
+                    builder.status(NotificationStatus::Dismissed);
                 }
             }
         }
 
-        builder.events(events).build()
+        builder.build(events)
     }
 }
 
@@ -121,8 +120,13 @@ impl NewNotification {
 }
 
 impl IntoEvents<NotificationEvent> for NewNotification {
-    fn into_events(self) -> EntityEvents<NotificationEvent> {
-        EntityEvents::init(
+    type IdSource = FromCaller;
+
+    fn into_events(
+        self,
+        builder: EntityEventsBuilder<NotificationEvent, FromCaller>,
+    ) -> EntityEvents<NotificationEvent> {
+        builder.initial_events(
             self.id,
             [NotificationEvent::Initialized {
                 id: self.id,

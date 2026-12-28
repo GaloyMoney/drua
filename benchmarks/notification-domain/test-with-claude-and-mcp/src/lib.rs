@@ -7,7 +7,7 @@ use tracing::instrument;
 
 use es_entity::{clock::ClockHandle, *};
 
-use repo::notification_cursor::NotificationsByRecipientCursor;
+use repo::notification_cursor::NotificationByRecipientCursor;
 
 pub use entity::*;
 pub use error::*;
@@ -56,9 +56,9 @@ impl Notifications {
     #[instrument(name = "notification.list_by_recipient", skip_all)]
     pub async fn list_by_recipient(
         &self,
-        query: PaginatedQueryArgs<NotificationsByRecipientCursor>,
+        query: PaginatedQueryArgs<NotificationByRecipientCursor>,
         direction: ListDirection,
-    ) -> Result<PaginatedQueryRet<Notification, NotificationsByRecipientCursor>, NotificationError>
+    ) -> Result<PaginatedQueryRet<Notification, NotificationByRecipientCursor>, NotificationError>
     {
         Ok(self.repo.list_by_recipient(query, direction).await?)
     }
@@ -81,8 +81,9 @@ impl Notifications {
         id: NotificationId,
     ) -> Result<Notification, NotificationError> {
         let mut notification = self.repo.find_by_id(id).await?;
-        notification.mark_as_read()?;
-        self.repo.update_in_op(&mut *op, &mut notification).await?;
+        if notification.mark_as_read()?.did_execute() {
+            self.repo.update_in_op(&mut *op, &mut notification).await?;
+        }
         Ok(notification)
     }
 
@@ -101,8 +102,9 @@ impl Notifications {
         id: NotificationId,
     ) -> Result<Notification, NotificationError> {
         let mut notification = self.repo.find_by_id(id).await?;
-        notification.dismiss();
-        self.repo.update_in_op(&mut *op, &mut notification).await?;
+        if notification.dismiss().did_execute() {
+            self.repo.update_in_op(&mut *op, &mut notification).await?;
+        }
         Ok(notification)
     }
 }

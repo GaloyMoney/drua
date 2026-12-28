@@ -97,3 +97,39 @@ pub struct SandboxTemplateSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_policy: Option<serde_json::Value>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kube::CustomResourceExt;
+
+    #[test]
+    fn sandbox_resources_keep_the_pod_template_schema() {
+        for crd in [Sandbox::crd(), SandboxTemplate::crd()] {
+            let version = &crd.spec.versions[0];
+            assert_eq!(version.name, "v1alpha1");
+            let schema = serde_json::to_value(&version.schema).unwrap();
+            assert_eq!(
+                schema["openAPIV3Schema"]["properties"]["spec"]["properties"]["podTemplate"]
+                    ["type"],
+                "object"
+            );
+        }
+    }
+
+    #[test]
+    fn sandbox_round_trips_shutdown_time_and_service_name() {
+        let sandbox: Sandbox = serde_json::from_value(serde_json::json!({
+            "apiVersion": "agents.x-k8s.io/v1alpha1",
+            "kind": "Sandbox",
+            "metadata": {"name": "example"},
+            "spec": {"podTemplate": {}, "shutdownTime": "2026-12-23T10:00:00Z"},
+            "status": {"serviceFQDN": "example.svc.cluster.local"}
+        }))
+        .unwrap();
+        assert_eq!(sandbox.spec.replicas, 1);
+        let wire = serde_json::to_value(sandbox).unwrap();
+        assert_eq!(wire["spec"]["shutdownTime"], "2026-12-23T10:00:00Z");
+        assert_eq!(wire["status"]["serviceFQDN"], "example.svc.cluster.local");
+    }
+}

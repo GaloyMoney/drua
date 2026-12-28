@@ -2002,8 +2002,8 @@ fn call_result_to_text(result: &rmcp::model::CallToolResult) -> String {
     result
         .content
         .iter()
-        .filter_map(|c| match &c.raw {
-            rmcp::model::RawContent::Text(t) => Some(t.text.as_str()),
+        .filter_map(|c| match c {
+            rmcp::model::ContentBlock::Text(t) => Some(t.text.as_str()),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -2043,7 +2043,7 @@ mod tests {
     };
     use std::time::Duration;
 
-    use rmcp::model::{CallToolResult, Content, JsonObject};
+    use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 
     use super::*;
     use crate::toolset::{ToolSets, ToolSetsError, TopLevelTool};
@@ -2079,7 +2079,7 @@ mod tests {
             _arguments: Option<JsonObject>,
         ) -> Result<CallToolResult, ToolSetsError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            Ok(CallToolResult::success(vec![Content::text("done")]))
+            Ok(CallToolResult::success(vec![ContentBlock::text("done")]))
         }
     }
 

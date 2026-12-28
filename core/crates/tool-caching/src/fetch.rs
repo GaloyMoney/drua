@@ -1,7 +1,7 @@
 //! Recovery side of tool-caching: given a stored invocation, navigate
 //! a json-path and optionally slice the resolved value.
 
-use rmcp::model::{CallToolResult, Content};
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -597,7 +597,7 @@ impl StoredInvocation {
         if text.len() <= max_bytes {
             let wrapped = wrap_at_path(path, sliced)?;
             return Ok(FetchResult {
-                result: CallToolResult::success(vec![Content::text(text)]),
+                result: CallToolResult::success(vec![ContentBlock::text(text)]),
                 structured: wrapped,
             });
         }
@@ -644,7 +644,7 @@ impl StoredInvocation {
                         )
                     };
                     return Ok(FetchResult {
-                        result: CallToolResult::success(vec![Content::text(format!(
+                        result: CallToolResult::success(vec![ContentBlock::text(format!(
                             "{text}{note}"
                         ))]),
                         structured: wrapped,
@@ -692,7 +692,9 @@ impl StoredInvocation {
         let trailer = &trailer[..floor_char_boundary(&trailer, room)];
         let wrapped = wrap_at_path(&window.path, window.value)?;
         Ok(FetchResult {
-            result: CallToolResult::success(vec![Content::text(format!("{window_text}{trailer}"))]),
+            result: CallToolResult::success(vec![ContentBlock::text(format!(
+                "{window_text}{trailer}"
+            ))]),
             structured: wrapped,
         })
     }
@@ -1572,8 +1574,8 @@ mod tests {
         let fetched = inv
             .query("$", Some(&FetchQuery::Summary), 64)
             .expect("summary mode bypasses the normal fetch cap");
-        let text = match fetched.result.content.first().map(|c| &c.raw) {
-            Some(rmcp::model::RawContent::Text(t)) => t.text.as_str(),
+        let text = match fetched.result.content.first() {
+            Some(rmcp::model::ContentBlock::Text(t)) => t.text.as_str(),
             _ => "",
         };
         assert!(!text.contains("<summary-fetch"), "got: {text}");

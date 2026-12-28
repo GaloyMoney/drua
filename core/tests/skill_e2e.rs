@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use drua_core::agent::{AgentRole, AgentsConfig, ModelDefaults, RoleConfig};
 use drua_core::library::LibraryConfig;
 use drua_core::primitives::{AuthSubject, UserId};
-use drua_core::skill::SKILL_DOC_TYPE;
+use drua_core::skill::{parse_skill_markdown, SKILL_DOC_TYPE};
 use drua_core::{App, AppConfig};
 
 const PG_CON: &str = "postgres://user:password@localhost:5432/drua";
@@ -247,14 +247,12 @@ async fn skill_create_propagates_to_search_and_upstream() {
 
     let bytes = read_blob(&upstream, &path).expect("blob present");
     let rendered = String::from_utf8(bytes).expect("utf8");
-    assert!(
-        rendered.contains("name: \"deploy-prod\""),
-        "expected frontmatter; got: {rendered}"
-    );
-    assert!(
-        rendered.contains("#!/bin/bash"),
-        "expected body; got: {rendered}"
-    );
+    // The filename carries the name. Read the worker's output the same way the importer does.
+    let saved = parse_skill_markdown(&rendered, &path).expect("parse committed skill");
+    assert_eq!(saved.skill_id, skill.id);
+    assert_eq!(saved.name, "deploy-prod");
+    assert_eq!(saved.description, "Deploys the app to production");
+    assert_eq!(saved.body, "#!/bin/bash\necho deploy");
 }
 
 fn read_blob(bare: &Path, path: &str) -> Option<Vec<u8>> {

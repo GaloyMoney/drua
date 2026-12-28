@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 
 use crate::auth::AuthSubject;
 use crate::library::SPACE_WRITE_MODE_SENTENCE;
@@ -142,7 +142,7 @@ impl TopLevelTool for WhoAmI {
 
         let structured = serde_json::to_value(&out).expect("WhoAmIOutput serialization");
         let text = serde_json::to_string_pretty(&structured).unwrap_or_else(|_| "{}".to_string());
-        let mut result = CallToolResult::success(vec![Content::text(text)]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
         result.structured_content = Some(structured);
         Ok(result)
     }

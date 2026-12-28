@@ -2,15 +2,10 @@ use serde::{Deserialize, Serialize};
 
 es_entity::entity_id! { NotificationId }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NotificationStatus {
+    #[default]
     Unread,
     Read,
     Dismissed,
-}
-
-impl Default for NotificationStatus {
-    fn default() -> Self {
-        Self::Unread
-    }
 }

@@ -14,7 +14,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::MoveInput;
 
 use crate::audit::Audit;
@@ -110,7 +110,7 @@ impl TopLevelTool for MoveFile {
                     MOVE_OUTPUT.success(resp.output, &out)
                 })
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "sandbox /execute call failed: {e}"
             ))])),
         }

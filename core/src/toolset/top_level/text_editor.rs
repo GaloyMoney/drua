@@ -23,7 +23,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::{TextEditorAction, TextEditorInput};
 
 use crate::audit::Audit;
@@ -179,7 +179,7 @@ impl TextEditor {
                     TEXT_EDITOR_OUTPUT.success(formatted, &out)
                 })
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "sandbox /execute call failed: {e}"
             ))])),
         }

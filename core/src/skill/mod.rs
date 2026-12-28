@@ -226,11 +226,7 @@ impl Skills {
             return Ok(());
         };
         let id_uuid: uuid::Uuid = skill.id.into();
-        let message = format!(
-            "skill: delete {}-{}",
-            &skill.name,
-            &id_uuid.to_string()[..8]
-        );
+        let message = format!("skill: delete {}-{}", skill.name, &id_uuid.to_string()[..8]);
         library
             .enqueue_full_in_op(
                 op,

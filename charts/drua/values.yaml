@@ -73,6 +73,11 @@ galoyAgents:
           - name: deepseek/deepseek-v4.1-flash
             maxTokensPerResponse: 16384
             contextWindowTokens: 1048576
+          - name: deepseek/deepseek-v4.1-flash-1214
+            maxTokensPerResponse: 16384
+            contextWindowTokens: 1048576
+            routing:
+              ignore: ["Relace", "Wafer"]
           - name: openai/gpt-6-luna
             maxTokensPerResponse: 16384
             contextWindowTokens: 1050000
@@ -344,7 +349,7 @@ galoyAgents:
     tunnelInternalSecret: ""
     annotations:
   codeAssistant:
-    indexHash: "bef4c2cd4ba42fa28f0a6904bd9d7ae42cb5bac9fe879ad5e1b7237361d3b0a6"
+    indexHash: "1ab4059577e6ebdacf2cd9e650e54ceac7c39f4ef524e358717bbdaf607a8552"
     embedderHash: "569359897109da21014e728cd4d618843766f7f5a52f95c0c35e57250c117d06"
     gcsBucket: galoy-agents-models
     gcsCreds: ""

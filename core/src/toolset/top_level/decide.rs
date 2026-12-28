@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use decision_client::{Answer, DecisionClient, DecisionRequest, Question};
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use serde::Deserialize;
 
 use super::super::error::ToolSetsError;
@@ -110,7 +110,7 @@ impl TopLevelTool for DecideTool {
         let response = match self.client.decide(&request).await {
             Ok(response) => response,
             Err(e) => {
-                return Ok(CallToolResult::error(vec![Content::text(format!(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "decide failed: {e}"
                 ))]))
             }

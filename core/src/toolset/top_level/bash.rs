@@ -16,7 +16,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use sandbox::{BashCommandInput, BashCommandOutput};
 
 use crate::audit::Audit;
@@ -113,7 +113,7 @@ impl TopLevelTool for Bash {
         let input: BashCommandInput = match serde_json::from_value(raw) {
             Ok(input) => input,
             Err(e) => {
-                return Ok(CallToolResult::error(vec![Content::text(format!(
+                return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                     "Invalid bash input: {e}"
                 ))]));
             }
@@ -141,7 +141,7 @@ impl TopLevelTool for Bash {
                         )
                     },
                 );
-                let content = vec![Content::text(default_text)];
+                let content = vec![ContentBlock::text(default_text)];
                 let mut result = if is_error {
                     CallToolResult::error(content)
                 } else {
@@ -150,7 +150,7 @@ impl TopLevelTool for Bash {
                 result.structured_content = Some(structured);
                 Ok(result)
             }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
+            Err(e) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "sandbox /execute call failed: {e}"
             ))])),
         }

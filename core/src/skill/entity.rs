@@ -213,7 +213,7 @@ impl drua_library::LibrarySynced for Skill {
     fn write_op(&self) -> WriteOp {
         let content = self.rendered().into_bytes();
         let id_uuid: uuid::Uuid = self.id.into();
-        let message = format!("skill: {}-{}", &self.name, &id_uuid.to_string()[..8]);
+        let message = format!("skill: {}-{}", self.name, &id_uuid.to_string()[..8]);
         WriteOp::WriteFile {
             path: self.path.clone(),
             content,

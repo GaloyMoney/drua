@@ -1306,6 +1306,24 @@ steps:
     }
 
     #[test]
+    fn workflow_step_yaml_rejects_invalid_nested_output_type() {
+        let yaml = r#"
+type: script_step
+name: check
+script: check
+output_schema:
+  type: object
+  properties:
+    quantity: {type: int}
+"#;
+        let error = serde_yaml::from_str::<WorkflowStepYaml>(yaml).unwrap_err();
+        assert!(
+            error.to_string().contains("/properties/quantity/type"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn workflow_step_yaml_rejects_unknown_key_in_body() {
         for yaml in [
             "type: agent_step\nname: step\nskill: my-skill\nbogus: true\n",

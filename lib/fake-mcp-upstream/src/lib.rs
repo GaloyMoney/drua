@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, Content, ErrorCode, ErrorData, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode, ErrorData,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::{
@@ -107,9 +107,10 @@ impl FakeUpstream {
     }
 
     pub fn into_service(self) -> StreamableHttpService<Self, LocalSessionManager> {
-        let mut config = StreamableHttpServerConfig::default().disable_allowed_hosts();
-        config.stateful_mode = false;
-        config.json_response = true;
+        let config = StreamableHttpServerConfig::default()
+            .disable_allowed_hosts()
+            .with_legacy_session_mode(false)
+            .with_json_response(true);
         StreamableHttpService::new(
             move || Ok(self.clone()),
             LocalSessionManager::default().into(),
@@ -146,12 +147,12 @@ fn fixture_to_tool(name: &str, fix: &Fixture) -> Tool {
 }
 
 fn envelope_to_result(env: UpstreamEnvelope) -> CallToolResult {
-    let content: Vec<Content> = env
+    let content: Vec<ContentBlock> = env
         .content
         .into_iter()
         .map(|p| match p {
-            ContentPart::Text { text } => Content::text(text),
-            ContentPart::Image { mime_type, data } => Content::image(data, mime_type),
+            ContentPart::Text { text } => ContentBlock::text(text),
+            ContentPart::Image { mime_type, data } => ContentBlock::image(data, mime_type),
         })
         .collect();
     let mut result = CallToolResult::success(content);
@@ -163,14 +164,14 @@ fn envelope_to_result(env: UpstreamEnvelope) -> CallToolResult {
 }
 
 impl ServerHandler for FakeUpstream {
-    fn get_info(&self) -> ServerInfo {
+    fn get_info(&self) -> ServerConfig {
         let names: Vec<&str> = self.fixtures.keys().map(|s| s.as_str()).collect();
         let instructions = format!(
             "Fake MCP upstream — {} canned fixtures served from disk.\nFixtures: {}",
             names.len(),
             names.join(", ")
         );
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_instructions(instructions)
     }
 
@@ -184,11 +185,7 @@ impl ServerHandler for FakeUpstream {
             .iter()
             .map(|(name, fix)| fixture_to_tool(name, fix))
             .collect();
-        Ok(ListToolsResult {
-            tools,
-            next_cursor: None,
-            meta: None,
-        })
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     #[instrument(name = "fake_mcp_upstream.call_tool", skip(self, _ctx), fields(tool = %request.name))]
@@ -196,7 +193,7 @@ impl ServerHandler for FakeUpstream {
         &self,
         request: CallToolRequestParams,
         _ctx: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
+    ) -> Result<CallToolResponse, ErrorData> {
         let name: &str = request.name.as_ref();
         let fix = self.fixtures.get(name).ok_or_else(|| {
             ErrorData::new(
@@ -224,7 +221,7 @@ impl ServerHandler for FakeUpstream {
                 None::<serde_json::Value>,
             ));
         };
-        Ok(envelope_to_result(env))
+        Ok(envelope_to_result(env).into())
     }
 }
 

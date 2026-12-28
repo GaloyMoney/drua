@@ -2,37 +2,18 @@ use std::sync::{Arc, LazyLock};
 
 use concourse_client::ConcourseClient;
 use drua_tool_caching::ToolOutputShape;
-use rmcp::model::{CallToolResult, Content, JsonObject, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde::Deserialize;
 
 use crate::auth::AuthSubject;
 
-use super::super::{SearchableToolSet, ToolSetEntry, ToolSetsError};
+use super::super::{schema_for, SearchableToolSet, ToolSetEntry, ToolSetsError};
 
 fn parse_params<T: serde::de::DeserializeOwned>(
     arguments: Option<JsonObject>,
 ) -> Result<T, ToolSetsError> {
     let value = serde_json::Value::Object(arguments.unwrap_or_default());
     serde_json::from_value(value).map_err(|e| ToolSetsError::InvalidArgument(e.to_string()))
-}
-
-fn schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
-    let settings = schemars::gen::SchemaSettings::draft07().with(|s| {
-        s.inline_subschemas = true;
-        s.meta_schema = None;
-    });
-    let generator = settings.into_generator();
-    let schema = generator.into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(schema).expect("schema serialization");
-    if let Some(obj) = value.as_object_mut() {
-        obj.remove("title");
-        // `definitions` retained — compose TS generator resolves `$ref`s for recursive types.
-        obj.insert(
-            "additionalProperties".into(),
-            serde_json::Value::Bool(false),
-        );
-    }
-    value
 }
 
 fn deserialize_liberal_i64<'de, D: serde::Deserializer<'de>>(
@@ -560,7 +541,7 @@ impl SearchableToolSet for ConcourseToolSet {
                     .list_job_builds(&params.pipeline, &params.job, Some(1))
                     .await?;
                 let Some(latest) = builds.first() else {
-                    return Ok(CallToolResult::success(vec![Content::text(
+                    return Ok(CallToolResult::success(vec![ContentBlock::text(
                         "No builds found for this job.",
                     )]));
                 };
@@ -586,7 +567,7 @@ impl SearchableToolSet for ConcourseToolSet {
                 };
                 let out = BuildLogsOutput { logs };
                 let structured = serde_json::to_value(&out).expect("serialization");
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(structured);
                 Ok(result)
             }
@@ -697,7 +678,7 @@ impl SearchableToolSet for ConcourseToolSet {
                         "No check build available for resource `{}` in pipeline `{}` yet.",
                         params.resource, params.pipeline
                     );
-                    return Ok(CallToolResult::success(vec![Content::text(msg)]));
+                    return Ok(CallToolResult::success(vec![ContentBlock::text(msg)]));
                 };
                 let logs = self.client.get_build_logs(build.id as i64).await?;
                 let text = if logs.is_empty() {
@@ -716,7 +697,7 @@ impl SearchableToolSet for ConcourseToolSet {
                     logs,
                 };
                 let structured = serde_json::to_value(&out).expect("serialization");
-                let mut result = CallToolResult::success(vec![Content::text(text)]);
+                let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
                 result.structured_content = Some(structured);
                 Ok(result)
             }
@@ -753,7 +734,7 @@ fn tool_entry(
 fn typed_result<T: serde::Serialize>(value: &T) -> CallToolResult {
     let structured = serde_json::to_value(value).expect("serialization");
     let text = serde_json::to_string_pretty(&structured).unwrap_or_default();
-    let mut result = CallToolResult::success(vec![Content::text(text)]);
+    let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
     result.structured_content = Some(structured);
     result
 }

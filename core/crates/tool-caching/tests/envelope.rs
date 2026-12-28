@@ -1,4 +1,4 @@
-use rmcp::model::{CallToolResult, Content, RawContent};
+use rmcp::model::{CallToolResult, ContentBlock};
 
 use drua_tool_caching::{ToolCaching, ToolCachingConfig, ToolCallOwnerId, ToolOutputShape};
 
@@ -15,8 +15,8 @@ fn envelope_text(result: &CallToolResult) -> String {
     result
         .content
         .iter()
-        .filter_map(|c| match &c.raw {
-            RawContent::Text(t) => Some(t.text.clone()),
+        .filter_map(|c| match c {
+            ContentBlock::Text(t) => Some(t.text.clone()),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -45,7 +45,7 @@ async fn root_string_over_threshold_yields_envelope_with_recovery_section() {
     // Stay above walker's MIN_ELIDE_BYTES floor (512) — sub-floor values
     // passthrough regardless of `generic_threshold_bytes`.
     let big = "x".repeat(1024);
-    let upstream = CallToolResult::success(vec![Content::text(big.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(big.clone())]);
 
     let response = caching
         .cache(
@@ -163,7 +163,7 @@ async fn sub_threshold_input_is_passthrough_with_no_envelope() {
     let caching = ToolCaching::new(&pool().await, config);
 
     let small = "just a short line".to_string();
-    let upstream = CallToolResult::success(vec![Content::text(small.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(small.clone())]);
 
     let response = caching
         .cache(
@@ -214,7 +214,7 @@ async fn persisted_invocation_round_trips_through_find_by_id() {
 
     // See note in root_string_over_threshold_… — keep above MIN_ELIDE_BYTES (512).
     let big = "x".repeat(1024);
-    let upstream = CallToolResult::success(vec![Content::text(big.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(big.clone())]);
     let owner = ToolCallOwnerId::new();
 
     let response = caching
@@ -267,7 +267,7 @@ async fn persist_mode_emits_verbatim_t_without_elided_block() {
     // Persist mode persists to DB but emits T verbatim on the wire (no
     // wrapper and no `_elided`); the JS engine in compose has its own size cap.
     let big = "x".repeat(1024);
-    let upstream = CallToolResult::success(vec![Content::text(big.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(big.clone())]);
 
     let response = caching
         .persist_for_compose(
@@ -393,7 +393,7 @@ async fn sub_floor_payload_yields_no_envelope_and_no_persistence() {
     // 5 KB over a 512-byte threshold hides ~4.5 KB — under the default
     // 6 KB floor.
     let payload = "x".repeat(5_000);
-    let upstream = CallToolResult::success(vec![Content::text(payload.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(payload.clone())]);
 
     let response = caching
         .cache(
@@ -434,7 +434,7 @@ async fn log_shaped_tool_elides_the_same_sub_floor_payload() {
     let caching = ToolCaching::new(&pool().await, config);
 
     let payload = "x".repeat(5_000);
-    let upstream = CallToolResult::success(vec![Content::text(payload.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(payload.clone())]);
 
     let response = caching
         .cache(
@@ -466,7 +466,7 @@ async fn no_owner_is_passthrough() {
     let caching = ToolCaching::new(&pool().await, ToolCachingConfig::default());
 
     let big = "x".repeat(50_000);
-    let upstream = CallToolResult::success(vec![Content::text(big.clone())]);
+    let upstream = CallToolResult::success(vec![ContentBlock::text(big.clone())]);
 
     let response = caching
         .cache(

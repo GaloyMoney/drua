@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use rquickjs::function::{Opt, Rest};
 use rquickjs::prelude::Promised;
-use rquickjs::{async_with, AsyncContext, AsyncRuntime, CatchResultExt, Function, Object};
+use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Function, Object};
 
 #[async_trait::async_trait]
 pub trait ToolDispatcher: Send + Sync + 'static {
@@ -194,9 +194,10 @@ impl JsEngine {
                 let console_buf_inner = Arc::clone(&console_buf);
                 let tool_call_count_inner = Arc::clone(&tool_call_count);
 
-                let value_json: String = async_with!(ctx => |ctx| {
-                    register_console(&ctx, Arc::clone(&console_buf_inner))
-                        .map_err(|e| JsEngineError::Runtime(format!("console registration: {e}")))?;
+                let execution = ctx.async_with(async |ctx| {
+                    register_console(&ctx, Arc::clone(&console_buf_inner)).map_err(|e| {
+                        JsEngineError::Runtime(format!("console registration: {e}"))
+                    })?;
 
                     register_timers(&ctx)
                         .map_err(|e| JsEngineError::Runtime(format!("timer registration: {e}")))?;
@@ -210,36 +211,26 @@ impl JsEngine {
                         execution_audit.clone(),
                         [bridge_memory, bridge_stack],
                     )
-                    .map_err(|e| JsEngineError::Runtime(format!("tool bridge registration: {e}")))?;
+                    .map_err(|e| {
+                        JsEngineError::Runtime(format!("tool bridge registration: {e}"))
+                    })?;
 
                     scripts::register(&ctx, provider, self.script_limits.clone(), execution_audit)
                         .map_err(|e| JsEngineError::Runtime(e.to_string()))?;
                     let full_script = build_full_script(&script);
 
                     let maybe_promise: rquickjs::promise::MaybePromise<'_> =
-                        match ctx.eval(full_script).catch(&ctx) {
-                            Ok(v) => v,
-                            Err(caught) => {
-                                let msg = format_caught_error(&caught);
-                                // Interrupt handler raises "interrupted" on timeout.
-                                if msg.contains("interrupted") {
-                                    return Err(JsEngineError::Timeout(timeout));
-                                }
-                                return Err(JsEngineError::ScriptSyntax(msg));
-                            }
-                        };
+                        ctx.eval(full_script).catch(&ctx).map_err(|caught| {
+                            JsEngineError::ScriptSyntax(format_caught_error(&caught))
+                        })?;
 
-                    let final_val: rquickjs::Value<'_> =
-                        match maybe_promise.into_future().await.catch(&ctx) {
-                            Ok(v) => v,
-                            Err(caught) => {
-                                let msg = format_caught_error(&caught);
-                                if msg.contains("interrupted") {
-                                    return Err(JsEngineError::Timeout(timeout));
-                                }
-                                return Err(JsEngineError::ScriptRuntime(msg));
-                            }
-                        };
+                    let final_val: rquickjs::Value<'_> = maybe_promise
+                        .into_future()
+                        .await
+                        .catch(&ctx)
+                        .map_err(|caught| {
+                            JsEngineError::ScriptRuntime(format_caught_error(&caught))
+                        })?;
 
                     let json_stringify: Function = ctx
                         .globals()
@@ -252,11 +243,15 @@ impl JsEngine {
                         .call((final_val,))
                         .unwrap_or_else(|_| "null".to_string());
 
-                    Ok(json_str)
-                })
-                .await?;
+                    Ok::<_, JsEngineError>(json_str)
+                });
+                let value_json = execution
+                    .await
+                    .map_err(|e| JsEngineError::Runtime(e.to_string()))??;
 
-                rt.idle().await;
+                rt.idle()
+                    .await
+                    .map_err(|e| JsEngineError::Runtime(e.to_string()))?;
 
                 Ok::<String, JsEngineError>(value_json)
             }),
@@ -274,14 +269,11 @@ impl JsEngine {
         if let Some(error) = audit.lock().unwrap().termination.clone() {
             return Err(JsEngineError::ScriptRuntime(error));
         }
-        let value_json = match result {
-            Ok(inner) => inner?,
-            Err(_elapsed) => return Err(JsEngineError::Timeout(timeout)),
-        };
-
+        // QuickJS can report an interrupted promise as a generic job error.
         if timed_out.load(Ordering::Relaxed) {
             return Err(JsEngineError::Timeout(timeout));
         }
+        let value_json = result.map_err(|_| JsEngineError::Timeout(timeout))??;
 
         let value: serde_json::Value =
             serde_json::from_str(&value_json).unwrap_or(serde_json::Value::Null);
@@ -1127,11 +1119,22 @@ mod tests {
                 Duration::from_millis(200),
             )
             .await;
-        assert!(result.is_err());
-        match result.unwrap_err() {
-            JsEngineError::Timeout(_) | JsEngineError::ScriptRuntime(_) => {}
-            other => panic!("expected Timeout or ScriptRuntime, got: {other}"),
-        }
+        assert!(matches!(result, Err(JsEngineError::Timeout(_))));
+    }
+
+    #[tokio::test]
+    async fn interrupted_in_script_message_is_not_a_timeout() {
+        let error = engine()
+            .execute(
+                "throw new Error('request interrupted');",
+                Arc::new(EchoDispatcher),
+                timeout(),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, JsEngineError::ScriptRuntime(msg) if msg.contains("request interrupted"))
+        );
     }
 
     #[tokio::test]

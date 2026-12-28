@@ -18,7 +18,7 @@ dirs = { workspace = true }
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "vendored-openssl", "https", "ssh"] }
 pgvector = { workspace = true }
 es-entity = { workspace = true }
-derive_builder = "0.20"
+derive_builder = { workspace = true }
 chrono = { version = "0.4", features = ["clock", "serde"], default-features = false }
 obix = { workspace = true }
 futures = { workspace = true }

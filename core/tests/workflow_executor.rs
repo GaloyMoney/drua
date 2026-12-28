@@ -18,7 +18,7 @@ use drua_core::workflow::{
 use llm::prompt::{AssistantBlock, Message, ToolChoice, UserBlock};
 use llm::response::StopReason;
 use llm::{ModelChain, PromptRequest, PromptResponse, PromptResult, Usage};
-use rmcp::model::{CallToolResult, Content, JsonObject};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject};
 use tokio::sync::mpsc;
 
 const PG_CON: &str = "postgres://user:password@localhost:5432/drua";
@@ -468,7 +468,7 @@ impl TopLevelTool for PingTool {
         _subject: &AuthSubject,
         _arguments: Option<JsonObject>,
     ) -> Result<CallToolResult, ToolSetsError> {
-        Ok(CallToolResult::success(vec![Content::text("pong")]))
+        Ok(CallToolResult::success(vec![ContentBlock::text("pong")]))
     }
 }
 
@@ -1996,7 +1996,7 @@ impl TopLevelTool for StubDecideTool {
     ) -> Result<CallToolResult, ToolSetsError> {
         drua_core::audit::Audit::record_action("decide");
         drua_core::audit::Audit::merge_metadata(serde_json::json!({ "model": "stub" }));
-        let mut result = CallToolResult::success(vec![Content::text("stub")]);
+        let mut result = CallToolResult::success(vec![ContentBlock::text("stub")]);
         result.structured_content = Some(serde_json::json!({
             "result": {
                 "model": "stub",
@@ -2047,7 +2047,7 @@ impl TopLevelTool for FailingDecideTool {
         _subject: &AuthSubject,
         _arguments: Option<JsonObject>,
     ) -> Result<CallToolResult, ToolSetsError> {
-        Ok(CallToolResult::error(vec![Content::text(
+        Ok(CallToolResult::error(vec![ContentBlock::text(
             "decide failed: upstream overloaded",
         )]))
     }

@@ -1797,7 +1797,6 @@ impl IntoEvents<AgentSessionEvent> for NewAgentSession {
 mod tests {
     use crate::agent::config::ModelDefaults;
     use crate::primitives::UserId;
-    use es_entity::{IntoEvents as _, TryFromEvents as _};
 
     use super::*;
 

@@ -504,7 +504,7 @@ mod tests {
     use ed25519_dalek::{Signer, SigningKey};
 
     fn make_key() -> (SigningKey, VerifyingKey, String) {
-        let signing = SigningKey::generate(&mut rand::thread_rng());
+        let signing = SigningKey::from_bytes(&rand::random());
         let verifying = signing.verifying_key();
         let pem = verifying
             .to_public_key_pem(LineEnding::LF)

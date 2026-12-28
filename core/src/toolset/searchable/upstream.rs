@@ -288,7 +288,7 @@ fn looks_like_textual_upstream_error(result: &CallToolResult) -> bool {
 mod tests {
     use super::*;
     use crate::primitives::{AgentId, McpCredsId, ProjectId, UserId};
-    use rmcp::model::Content;
+    use rmcp::model::ContentBlock;
 
     #[tokio::test]
     async fn mcp_initialization_does_not_follow_redirects() {
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn textual_upstream_failure_becomes_structured_tool_error() {
-        let result = CallToolResult::success(vec![Content::text(
+        let result = CallToolResult::success(vec![ContentBlock::text(
             "failed to list workflow runs: 403 Resource not accessible by integration",
         )]);
 
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn benign_failed_to_text_is_not_reclassified() {
-        let result = CallToolResult::success(vec![Content::text(
+        let result = CallToolResult::success(vec![ContentBlock::text(
             "Failed to find any matching results for query",
         )]);
 
@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn benign_error_prefix_text_is_not_reclassified() {
-        let result = CallToolResult::success(vec![Content::text("Error: 0 issues remaining")]);
+        let result = CallToolResult::success(vec![ContentBlock::text("Error: 0 issues remaining")]);
 
         let normalized = normalize_upstream_result("demo", "count", result);
 
@@ -411,7 +411,8 @@ mod tests {
 
     #[test]
     fn structured_success_is_not_reclassified_by_text() {
-        let mut result = CallToolResult::success(vec![Content::text("failed to parse: example")]);
+        let mut result =
+            CallToolResult::success(vec![ContentBlock::text("failed to parse: example")]);
         result.structured_content = Some(serde_json::json!({"value": "failed to parse: example"}));
 
         let normalized = normalize_upstream_result("demo", "tool", result);
