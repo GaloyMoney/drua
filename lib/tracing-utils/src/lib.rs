@@ -3,7 +3,12 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use opentelemetry::{global, trace::TracerProvider as _, KeyValue};
+use opentelemetry::{
+    global,
+    propagation::Extractor,
+    trace::{TraceContextExt, TracerProvider as _},
+    Context, KeyValue,
+};
 use opentelemetry_otlp::WithExportConfig as _;
 use opentelemetry_sdk::{
     propagation::TraceContextPropagator,
@@ -11,8 +16,26 @@ use opentelemetry_sdk::{
     Resource,
 };
 use opentelemetry_semantic_conventions::attribute::SERVICE_NAMESPACE;
-use tracing::{error, error_span};
+use tracing::{error, error_span, Span};
+use tracing_opentelemetry::OpenTelemetrySpanExt;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer as _};
+
+/// A remote parent must be set on a fresh span before the first poll of the request.
+/// Leave requests without a valid traceparent on their usual local tracing path.
+pub fn request_span(headers: &dyn Extractor) -> Span {
+    let parent = global::get_text_map_propagator(|propagator| {
+        propagator.extract_with_context(&Context::new(), headers)
+    });
+    if !parent.span().span_context().is_valid() {
+        return Span::none();
+    }
+
+    let span = tracing::info_span!("http.request");
+    if let Err(error) = span.set_parent(parent) {
+        tracing::debug!(?error, "Failed to attach incoming trace context");
+    }
+    span
+}
 
 pub struct TracingConfig {
     pub service_name: String,
@@ -189,4 +212,20 @@ fn setup_panic_hook() {
 
         default_panic(panic_info);
     }));
+}
+
+/// Capture spans on the current test thread without starting an OTLP exporter.
+#[cfg(feature = "testing")]
+pub fn test_tracer() -> (
+    tracing::subscriber::DefaultGuard,
+    opentelemetry_sdk::trace::InMemorySpanExporter,
+) {
+    global::set_text_map_propagator(TraceContextPropagator::new());
+    let exporter = opentelemetry_sdk::trace::InMemorySpanExporter::default();
+    let provider = SdkTracerProvider::builder()
+        .with_simple_exporter(exporter.clone())
+        .build();
+    let subscriber = tracing_subscriber::registry()
+        .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+    (tracing::subscriber::set_default(subscriber), exporter)
 }

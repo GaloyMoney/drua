@@ -1,11 +1,9 @@
 use std::convert::Infallible;
 
 use axum::{extract::Request, middleware::Next, response::Response};
-use opentelemetry::global;
 use opentelemetry_http::HeaderExtractor;
 use tower_sessions::{cookie::SameSite, SessionManagerLayer};
-use tracing::instrument;
-use tracing_opentelemetry::OpenTelemetrySpanExt;
+use tracing::{instrument, Instrument};
 
 use drua_core::audit::primitives::{InteractionOutcome, InteractionType};
 use drua_core::audit::Audit;
@@ -16,11 +14,8 @@ use crate::AppState;
 
 /// Connects ingress → server spans by extracting W3C traceparent.
 async fn trace_context_middleware(request: Request, next: Next) -> Response {
-    let parent_cx = global::get_text_map_propagator(|propagator| {
-        propagator.extract(&HeaderExtractor(request.headers()))
-    });
-    let _ = tracing::Span::current().set_parent(parent_cx);
-    next.run(request).await
+    let span = drua_tracing_utils::request_span(&HeaderExtractor(request.headers()));
+    next.run(request).instrument(span).await
 }
 
 /// Records an audit entry for every mutating HTTP request. Seeds an
@@ -122,14 +117,20 @@ where
         .with_same_site(SameSite::Lax)
         .with_secure(config.secure_cookies);
 
-    crate::router()
+    let router = crate::router()
         .nest_service("/mcp", mcp_service)
-        .layer(axum::middleware::from_fn(audit_middleware))
-        .layer(axum::middleware::from_fn(trace_context_middleware))
-        .layer(axum::middleware::from_fn(crate::auth::auth_middleware))
-        .layer(axum::Extension(app_state.clone()))
+        .with_state(app_state.clone());
+    with_request_middleware(router)
+        .layer(axum::Extension(app_state))
         .layer(session_layer)
-        .with_state(app_state)
+}
+
+fn with_request_middleware(router: axum::Router) -> axum::Router {
+    router
+        .layer(axum::middleware::from_fn(audit_middleware))
+        .layer(axum::middleware::from_fn(crate::auth::auth_middleware))
+        // Axum runs the outermost layer first. Auth already starts its own span.
+        .layer(axum::middleware::from_fn(trace_context_middleware))
 }
 
 /// Matches `/projects/{uuid}/…` or `/api/v1/projects/{uuid}/…`.
@@ -141,4 +142,64 @@ fn extract_project_id_from_path(path: &str) -> Option<ProjectId> {
         .and_then(|i| segments.get(i + 1))
         .and_then(|s| s.parse::<uuid::Uuid>().ok())
         .map(ProjectId::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, routing::get, Router};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn missing_or_invalid_traceparent_keeps_auth_as_a_local_root() {
+        let (_guard, exporter) = drua_tracing_utils::test_tracer();
+        let app = with_request_middleware(Router::new().route("/", get(|| async {})));
+        for builder in [
+            Request::get("/"),
+            Request::get("/").header("traceparent", "invalid"),
+        ] {
+            let req = builder.body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+        }
+        let spans = exporter.get_finished_spans().unwrap();
+        let auth: Vec<_> = spans
+            .iter()
+            .filter(|s| s.name == "web.auth.middleware")
+            .collect();
+        assert_eq!(auth.len(), 2);
+        assert_ne!(
+            auth[0].span_context.trace_id(),
+            auth[1].span_context.trace_id()
+        );
+        assert!(auth
+            .iter()
+            .all(|s| s.parent_span_id == opentelemetry::trace::SpanId::INVALID));
+    }
+
+    #[tokio::test]
+    async fn auth_continues_the_incoming_trace() {
+        let (_guard, exporter) = drua_tracing_utils::test_tracer();
+        let app = with_request_middleware(Router::new().route("/", get(|| async {})));
+        let req = Request::builder()
+            .uri("/")
+            .header(
+                "traceparent",
+                "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            )
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(req).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+        let spans = exporter.get_finished_spans().unwrap();
+        let auth = spans
+            .iter()
+            .find(|s| s.name == "web.auth.middleware")
+            .unwrap();
+        assert_eq!(
+            auth.span_context.trace_id().to_string(),
+            "0af7651916cd43dd8448eb211c80319c"
+        );
+    }
 }
