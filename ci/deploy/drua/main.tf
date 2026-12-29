@@ -140,7 +140,6 @@ resource "kubernetes_secret" "galoy_agents" {
     # and dbhub crash-loops without it.
     "pg-mcp-uri"                       = "postgres://${module.postgresql_database["galoy-agents"].readonly_users["mcp"].user}:${module.postgresql_database["galoy-agents"].readonly_users["mcp"].password}@${module.postgresql_instance.private_ip}:5432/galoy-agents?sslmode=require"
     "github-client-secret"             = var.github_client_secret
-    "gcs-creds"                        = file("${path.module}/gcs-creds.json")
     "concourse-username"               = var.concourse_username
     "concourse-password"               = var.concourse_password
     "github-auth-header"               = var.github_pat != "" ? "Bearer ${var.github_pat}" : ""
