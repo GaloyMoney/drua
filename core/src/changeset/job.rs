@@ -73,19 +73,42 @@ struct ChangesetPrPollRunner {
 
 #[async_trait::async_trait]
 impl ResidentJobRunner for ChangesetPrPollRunner {
-    #[tracing::instrument(name = "changeset.pr_poll.run", skip_all)]
     async fn run(
         &self,
-        _current_job: CurrentJob,
+        mut current_job: CurrentJob,
     ) -> Result<ResidentJobCompletion, Box<dyn std::error::Error + Send + Sync>> {
-        if let Err(e) = self.poll_once().await {
+        run_poll_loop(self.interval, current_job.shutdown_requested(), || {
+            self.poll_once()
+        })
+        .await;
+        Ok(ResidentJobCompletion::RescheduleNow)
+    }
+}
+
+async fn run_poll_loop<S, F, Fut>(interval: Duration, shutdown: S, mut poll_once: F)
+where
+    S: std::future::Future,
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), Box<dyn std::error::Error + Send + Sync>>>,
+{
+    tokio::pin!(shutdown);
+    loop {
+        if let Err(e) = poll_once().await {
             tracing::warn!(error = %e, "changeset.pr_poll: tick failed");
         }
-        Ok(ResidentJobCompletion::RescheduleIn(self.interval))
+        tokio::select! {
+            biased;
+            _ = &mut shutdown => {
+                tracing::debug!("changeset.pr_poll: shutdown requested");
+                return;
+            }
+            _ = tokio::time::sleep(interval) => {}
+        }
     }
 }
 
 impl ChangesetPrPollRunner {
+    #[tracing::instrument(name = "changeset.pr_poll.tick", parent = None, skip_all)]
     async fn poll_once(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let (Some(github), Some((owner, repo))) = (&self.github, &self.repo_coord) {
             self.reconcile_submitted(github, owner, repo).await?;
@@ -137,5 +160,38 @@ impl ChangesetPrPollRunner {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn poll_loop_retries_after_error_and_exits_on_shutdown() {
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let shutdown = Arc::new(Notify::new());
+
+        let ticks_for_poll = Arc::clone(&ticks);
+        let shutdown_for_poll = Arc::clone(&shutdown);
+        run_poll_loop(Duration::from_millis(5), shutdown.notified(), move || {
+            let n = ticks_for_poll.fetch_add(1, Ordering::SeqCst) + 1;
+            let shutdown = Arc::clone(&shutdown_for_poll);
+            async move {
+                if n == 2 {
+                    return Err("transient tick error".into());
+                }
+                if n == 3 {
+                    shutdown.notify_one();
+                }
+                Ok(())
+            }
+        })
+        .await;
+
+        assert_eq!(ticks.load(Ordering::SeqCst), 3);
     }
 }

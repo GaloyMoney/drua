@@ -222,3 +222,63 @@ async fn refuses_resident_job_with_legacy_failure(pool: PgPool) -> anyhow::Resul
     assert!(inactive_still_present);
     Ok(())
 }
+
+#[sqlx::test(migrations = false)]
+async fn reset_changeset_pr_poll_prunes_its_history_and_keeps_other_jobs(
+    pool: PgPool,
+) -> anyhow::Result<()> {
+    const RESET_POLL: i64 = 20261228000000;
+    let active_id = seed_old_job(&pool).await?;
+    MIGRATIONS.run_to(UPGRADE, &pool).await?;
+
+    let poll_id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO jobs (id, job_type, resident) VALUES (gen_random_uuid(), 'changeset.pr_poll', true) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query(
+        r#"INSERT INTO job_events (id, sequence, event_type, event) VALUES
+        ($1, 1, 'initialized', jsonb_build_object(
+            'type', 'initialized', 'id', $1::uuid, 'job_type', 'changeset.pr_poll',
+            'config', '{"interval_secs":60}'::jsonb, 'tracing_context', null)),
+        ($1, 2, 'execution_scheduled', jsonb_build_object(
+            'type', 'execution_scheduled', 'attempt', 1, 'scheduled_at', now())),
+        ($1, 3, 'execution_completed', '{"type":"execution_completed"}'::jsonb)"#,
+    )
+    .bind(poll_id)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO job_executions (id, job_type, execute_at, alive_at, created_at)
+         VALUES ($1, 'changeset.pr_poll', now(), now(), now())",
+    )
+    .bind(poll_id)
+    .execute(&pool)
+    .await?;
+
+    MIGRATIONS.run_to(RESET_POLL, &pool).await?;
+
+    let poll_left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM jobs WHERE job_type = 'changeset.pr_poll')
+              + (SELECT count(*) FROM job_events WHERE id = $1)
+              + (SELECT count(*) FROM job_executions WHERE job_type = 'changeset.pr_poll')",
+    )
+    .bind(poll_id)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(poll_left, 0);
+
+    let config = JobSvcConfig::builder().pool(pool.clone()).build()?;
+    let jobs = Jobs::init(config).await?;
+    let snapshot = jobs.handle(active_id).load().await?;
+    assert!(matches!(
+        snapshot.state(),
+        JobStatus::Pending { attempt: 1, .. }
+    ));
+    assert_eq!(
+        snapshot.execution_state::<serde_json::Value>()?,
+        Some(serde_json::json!({"progress":7}))
+    );
+    jobs.shutdown().await?;
+    Ok(())
+}
