@@ -40,5 +40,9 @@ terraform {
       # 2.3.0 has a broken combined provider schema under OpenTofu.
       version = "2.3.1"
     }
+    zenduty = {
+      source  = "zenduty/zenduty"
+      version = "~> 2.2.0"
+    }
   }
 }
