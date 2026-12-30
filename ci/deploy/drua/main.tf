@@ -345,7 +345,7 @@ provider "zenduty" {
 }
 
 resource "zenduty_webhook_configuration" "drua" {
-  url             = "https://dashboard.agents.galoy.io/webhooks/providers/zenduty"
+  url             = "https://webhooks.agents.galoy.io/webhooks/providers/zenduty"
   event           = ["incident_create", "incident_resolve"]
   auth_secret_key = random_password.zenduty_webhook_secret.result
   api_key         = random_password.zenduty_webhook_secret.result
