@@ -101,6 +101,7 @@ async fn reset_db(pool: &sqlx::PgPool) {
             jobs, job_events, job_executions, \
             library_documents, \
             skills, skill_events, \
+            notes, note_events, \
             spaces, space_events, \
             session_threads, session_thread_events, \
             agent_sessions, agent_session_events, \
@@ -262,4 +263,150 @@ fn read_blob(bare: &Path, path: &str) -> Option<Vec<u8>> {
     let entry = tree.get_path(Path::new(path)).ok()?;
     let blob = repo.find_blob(entry.id()).ok()?;
     Some(blob.content().to_vec())
+}
+
+fn push_external_commit(upstream: &Path, rel_path: &str, content: &str, message: &str) {
+    let work = fresh_dir("ext-commit");
+    git(
+        upstream.parent().expect("upstream parent"),
+        &[
+            "clone",
+            "--quiet",
+            &upstream.to_string_lossy(),
+            &work.to_string_lossy(),
+        ],
+    );
+    git(&work, &["config", "user.email", "ext@example.com"]);
+    git(&work, &["config", "user.name", "External"]);
+    let full = work.join(rel_path);
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).expect("mkdir -p");
+    }
+    std::fs::write(&full, content).expect("write file");
+    git(&work, &["add", rel_path]);
+    git(&work, &["commit", "--quiet", "-m", message]);
+    git(&work, &["push", "--quiet", "origin", "main"]);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres + writes a working library clone; run with --ignored"]
+async fn reverse_sync_without_frontmatter_updates_existing_skill_and_note_by_path() {
+    let pool = pool().await;
+    reset_db(&pool).await;
+
+    let upstream = init_bare_upstream();
+    let data_dir = fresh_dir("library-data");
+
+    let config = AppConfig {
+        agents: agents_config_for_tests(),
+        library: LibraryConfig {
+            data_dir: Some(data_dir.to_string_lossy().into_owned()),
+            repo_url: Some(upstream.to_string_lossy().into_owned()),
+            fetch_interval_ms: 500,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let app = App::init(&pool, config, String::new())
+        .await
+        .expect("App::init");
+
+    let sub = AuthSubject::User(UserId::new());
+    let project = app
+        .projects()
+        .create(&sub, "alpha", None)
+        .await
+        .expect("create project");
+
+    let skill = app
+        .skills()
+        .create(
+            &sub,
+            project.id,
+            &project.name,
+            "triage-known".into(),
+            "Initial description".into(),
+            "initial skill body".into(),
+        )
+        .await
+        .expect("create skill");
+    let note = app
+        .notes()
+        .store(
+            &sub,
+            project.id,
+            &project.name,
+            "Runbook".into(),
+            "initial note body".into(),
+            vec![],
+        )
+        .await
+        .expect("create note");
+
+    let skill_path = format!("runtime/projects/{}/skills/triage-known.md", project.name);
+    let note_path = format!("runtime/projects/{}/notes/runbook.md", project.name);
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if read_blob(&upstream, &skill_path).is_some() && read_blob(&upstream, &note_path).is_some()
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "initial forward-sync commits did not land"
+        );
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+
+    push_external_commit(
+        &upstream,
+        &skill_path,
+        "# Updated skill heading\n\nupdated skill body without frontmatter\n",
+        "overwrite skill without frontmatter",
+    );
+    push_external_commit(
+        &upstream,
+        &note_path,
+        "# Runbook\n\nupdated note body without frontmatter\n",
+        "overwrite note without frontmatter",
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let current_skill = app
+            .skills()
+            .find_by_id(&sub, skill.id, project.id)
+            .await
+            .expect("find skill");
+        let current_note = app
+            .notes()
+            .find_by_id(&sub, project.id, note.id)
+            .await
+            .expect("find note");
+        if current_skill
+            .body
+            .contains("updated skill body without frontmatter")
+            && current_note
+                .body()
+                .contains("updated note body without frontmatter")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "reverse-sync did not update skill/note in place; skill={:?}, note={:?}",
+            current_skill.body,
+            current_note.body()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    let listed = app
+        .skills()
+        .list_by_project_id(&sub, project.id)
+        .await
+        .expect("list skills");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, skill.id);
 }

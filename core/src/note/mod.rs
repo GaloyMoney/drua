@@ -508,6 +508,19 @@ impl Notes {
                 .await;
         }
 
+        // Frontmatter `id:` may be stripped by external/space overwrites;
+        // match the live row at `path` so we update in place instead of
+        // colliding on the unique `(scope, path)` index.
+        if let Some(existing) = self
+            .repo
+            .maybe_find_by_path_in_op(&mut *op, &parsed.path)
+            .await?
+        {
+            return self
+                .reconcile_existing_note_in_op(op, existing, parsed, file_hash, scope)
+                .await;
+        }
+
         // Truly new — fresh create.
         let mut builder = NewNote::builder();
         builder = builder
