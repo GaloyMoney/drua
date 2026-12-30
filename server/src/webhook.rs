@@ -9,11 +9,13 @@
 //!
 //! Provider `github_app` uses HMAC-SHA256 verification
 //! (`X-Hub-Signature-256: sha256=<hex>`) instead of bearer tokens.
-//! Provider `zenduty` accepts either account-level webhook auth
-//! (HMAC-SHA256 via `X-SIGNATURE` / `X-Zenduty-Signature` from
-//! `auth_secret_key`, or `X-API-Key` from `api_key`) or legacy
-//! per-service HTTP Basic auth (`Authorization: Basic <base64(user:pass)>`,
-//! username ignored).
+//! Provider `zenduty` uses HTTP Basic auth — Zenduty mints a per-
+//! integration HMAC secret on Save (receiver can't pre-set one), so
+//! one shared secret across N service webhooks needs a different
+//! channel. Basic auth is Zenduty's first-class auth selector and
+//! carries the secret in `Authorization: Basic <base64(user:pass)>`.
+//! Username is ignored; password is compared against the configured
+//! webhook secret.
 
 use axum::{
     body::Bytes,
@@ -204,7 +206,7 @@ fn verify_webhook(
 ) -> bool {
     match provider {
         Some("github_app") => verify_github_hmac(expected_secret, headers, body),
-        Some("zenduty") => verify_zenduty_webhook(expected_secret, headers, body),
+        Some("zenduty") => verify_basic_auth(expected_secret, headers),
         _ => verify_bearer_or_token(expected_secret, headers),
     }
 }
@@ -246,72 +248,6 @@ fn verify_github_hmac(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
 
     // `verify_slice` is constant-time.
     mac.verify_slice(&expected_bytes).is_ok()
-}
-
-fn verify_zenduty_webhook(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
-    let mut hmac_attempted = false;
-    if let Some(sig) = headers
-        .get("x-signature")
-        .or_else(|| headers.get("x-zenduty-signature"))
-        .and_then(|v| v.to_str().ok())
-    {
-        hmac_attempted = true;
-        if verify_zenduty_hmac(secret, sig.trim(), body) {
-            return true;
-        }
-    }
-
-    if let Some(api_key) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
-        if constant_time_eq(api_key.as_bytes(), secret.as_bytes()) {
-            if hmac_attempted {
-                tracing::warn!("webhook: zenduty authenticated via X-API-Key after HMAC mismatch");
-            }
-            return true;
-        }
-        tracing::warn!("webhook: zenduty X-API-Key mismatch");
-        return false;
-    }
-
-    if !hmac_attempted && verify_basic_auth(secret, headers) {
-        return true;
-    }
-
-    let header_names: Vec<&str> = headers.keys().map(|k| k.as_str()).collect();
-    tracing::warn!(headers = ?header_names, "webhook: zenduty authentication failed");
-    false
-}
-
-fn verify_zenduty_hmac(secret: &str, signature: &str, body: &[u8]) -> bool {
-    let raw = signature.strip_prefix("sha256=").unwrap_or(signature);
-    let mut mac =
-        Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key length");
-    mac.update(body);
-
-    // Zenduty docs vary between base64 and hex for `X-SIGNATURE`; accept both.
-    if let Ok(bytes) = STANDARD.decode(raw) {
-        if mac.clone().verify_slice(&bytes).is_ok() {
-            return true;
-        }
-    }
-    if let Ok(bytes) = hex::decode(raw) {
-        if mac.verify_slice(&bytes).is_ok() {
-            return true;
-        }
-    }
-
-    tracing::warn!("webhook: zenduty HMAC signature mismatch");
-    false
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 /// HTTP Basic auth: `Authorization: Basic <base64(user:pass)>`.
@@ -566,80 +502,5 @@ mod tests {
         let no_colon = format!("Basic {}", STANDARD.encode("nocolonhere"));
         headers.insert("authorization", no_colon.parse().unwrap());
         assert!(!verify_webhook(Some("zenduty"), "whsec_abc", &headers, b""));
-    }
-
-    #[test]
-    fn zenduty_hmac_x_signature_base64_accepts() {
-        let secret = "whsec_zenduty_test";
-        let body = br#"{"event_type":"incident_create"}"#;
-        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
-        mac.update(body);
-        let sig = STANDARD.encode(mac.finalize().into_bytes());
-
-        let mut headers = HeaderMap::new();
-        headers.insert("x-signature", sig.parse().unwrap());
-        assert!(verify_webhook(Some("zenduty"), secret, &headers, body));
-    }
-
-    #[test]
-    fn zenduty_hmac_x_signature_hex_accepts() {
-        let secret = "whsec_zenduty_test";
-        let body = br#"{"event_type":"incident_create"}"#;
-        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
-        mac.update(body);
-        let sig = hex::encode(mac.finalize().into_bytes());
-
-        let mut headers = HeaderMap::new();
-        headers.insert("x-signature", sig.parse().unwrap());
-        assert!(verify_webhook(Some("zenduty"), secret, &headers, body));
-    }
-
-    #[test]
-    fn zenduty_hmac_x_zenduty_signature_sha256_prefix_accepts() {
-        let secret = "whsec_zenduty_test";
-        let body = br#"{"event_type":"incident_create"}"#;
-        let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
-        mac.update(body);
-        let sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
-
-        let mut headers = HeaderMap::new();
-        headers.insert("x-zenduty-signature", sig.parse().unwrap());
-        assert!(verify_webhook(Some("zenduty"), secret, &headers, body));
-    }
-
-    #[test]
-    fn zenduty_hmac_wrong_signature_rejects() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-signature", "deadbeef".parse().unwrap());
-        assert!(!verify_webhook(
-            Some("zenduty"),
-            "whsec_zenduty_test",
-            &headers,
-            b"{}"
-        ));
-    }
-
-    #[test]
-    fn zenduty_api_key_header_accepts() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-api-key", "whsec_zenduty_test".parse().unwrap());
-        assert!(verify_webhook(
-            Some("zenduty"),
-            "whsec_zenduty_test",
-            &headers,
-            b"{}"
-        ));
-    }
-
-    #[test]
-    fn zenduty_api_key_wrong_secret_rejects() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-api-key", "wrong".parse().unwrap());
-        assert!(!verify_webhook(
-            Some("zenduty"),
-            "whsec_zenduty_test",
-            &headers,
-            b"{}"
-        ));
     }
 }
