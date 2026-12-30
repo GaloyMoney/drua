@@ -344,15 +344,6 @@ provider "zenduty" {
   token = var.zenduty_api_token
 }
 
-resource "zenduty_webhook_configuration" "drua" {
-  url             = "https://webhooks.agents.galoy.io/webhooks/providers/zenduty"
-  event           = ["incident_create", "incident_resolve"]
-  auth_secret_key = random_password.zenduty_webhook_secret.result
-  api_key         = random_password.zenduty_webhook_secret.result
-
-  depends_on = [helm_release.galoy_agents]
-}
-
 output "github_app_webhook_secret" {
   value     = random_password.github_app_webhook_secret.result
   sensitive = true
